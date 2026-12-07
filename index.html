@@ -453,6 +453,32 @@ body.nd-open{overflow:hidden}
 .td-ok{border-color:var(--ok);color:var(--ok);font-weight:700}
 /* Clients en tableau */
 .kb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.site-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.site-kpi{background:#fff;border:1px solid var(--ligne);border-radius:10px;padding:10px 12px}
+.site-kpi b{display:block;font-size:20px;color:var(--noir)}
+.site-kpi span{font-size:11px;color:var(--gris-l)}
+.site-kpi.todo{border-color:#403F21;background:#F7F5F0}
+.site-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;align-items:start;margin-top:12px}
+.site-card{background:#fff;border:1px solid var(--ligne);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 2px rgba(0,0,0,.04);min-width:0}
+.site-card.todo{border-left:3px solid #403F21}
+.site-top{display:flex;align-items:baseline;gap:8px;min-width:0}
+.site-top b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.site-top .site-amt{font-weight:700;font-size:13px;white-space:nowrap}
+.site-pro{font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--vert-pale);color:var(--noir)}
+.site-sub{font-size:11px;color:var(--gris-l)}
+.site-orders{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.site-order{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;align-items:center;padding:7px 8px;border-radius:8px;background:#FAFAF7;border:1px solid var(--ligne)}
+.site-order .so-num{font-weight:700;font-size:12px}
+.site-order .so-meta{font-size:11px;color:var(--gris-l);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.site-order .so-amt{font-size:12px;font-weight:600;text-align:right;white-space:nowrap}
+.site-order .so-what{grid-column:1/3;font-size:11px;color:var(--gris-f);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.site-order .so-act{grid-column:3;justify-self:end;display:flex;gap:6px;align-items:center}
+.site-order .so-st{grid-column:1/-1;font-size:10px;font-weight:600}
+.so-st.paid{color:var(--vert-ok,#2E7D32)}.so-st.wait{color:#B26A00}.so-st.off{color:#C0392B}
+.site-order.cancel{opacity:.55}
+.site-inv{border:1px solid #D4D3B8;background:#F7F5F0;border-radius:6px;cursor:pointer;padding:3px 8px;font-size:11px;color:#403F21;font-family:inherit}
+.site-foot{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--gris-l)}
+.site-empty{font-size:12px;color:var(--gris-l);text-align:center;padding:40px;grid-column:1/-1}
 .kb-seg{display:inline-flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--border);border-radius:9px;background:#fff}
 .kb-seg span{font-size:11px;color:var(--gris-l);padding:0 6px 0 4px}
 .kb-seg button{font-family:inherit;font-size:12px;border:0;background:none;padding:5px 11px;border-radius:6px;cursor:pointer;color:var(--noir)}
@@ -840,7 +866,7 @@ button.ag-client:hover{text-decoration:underline}
     <button type="button" class="nav-item active" data-screens="morning" onclick="go('morning')">Aujourd’hui <span class="nav-badge" id="badge-morning">0</span></button>
     <button type="button" class="nav-item" data-screens="prospects fiche" onclick="go('prospects')">Clients</button>
     <button type="button" class="nav-item" data-screens="agenda" onclick="go('agenda')">Agenda</button>
-    <button type="button" class="nav-item" data-screens="devis commandes documents" onclick="go('devis')">Affaires <span class="nav-badge" id="badge-devis" style="display:none">0</span></button>
+    <button type="button" class="nav-item" data-screens="devis commandes site documents" onclick="go('devis')">Affaires <span class="nav-badge" id="badge-devis" style="display:none">0</span></button>
     <button type="button" class="nav-item" data-screens="stock" onclick="go('stock')">Stock</button>
     <button type="button" class="nav-item" data-screens="production" onclick="go('production')">Production <span class="nav-badge" id="badge-production" style="display:none">0</span></button>
     <button type="button" class="nav-item" data-screens="params port" onclick="go('params')">Réglages</button>
@@ -1223,7 +1249,7 @@ button.ag-client:hover{text-decoration:underline}
     <div>
       <div class="page-kicker">Du devis à la livraison</div>
       <div class="page-title">Affaires</div>
-      <div class="subtabs" role="tablist"><button type="button" class="on" role="tab" aria-selected="true">Devis et factures <span class="subtab-n" id="devis-count">0 devis</span></button><button type="button" role="tab" aria-selected="false" onclick="go('commandes')">Commandes <span class="nav-badge" id="badge-commandes" style="display:none">0</span></button></div>
+      <div class="subtabs" role="tablist"><button type="button" class="on" role="tab" aria-selected="true">Devis et factures <span class="subtab-n" id="devis-count">0 devis</span></button><button type="button" role="tab" aria-selected="false" onclick="go('commandes')">Commandes <span class="nav-badge" id="badge-commandes" style="display:none">0</span></button><button type="button" role="tab" aria-selected="false" onclick="go('site')">Clients du site <span class="nav-badge site-badge" style="display:none">0</span></button></div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" data-sync-btn onclick="syncEverything()" title="Pennylane (banque et factures), e-mails, WhatsApp, demandes du site">Tout mettre à jour</button>
@@ -1268,7 +1294,7 @@ button.ag-client:hover{text-decoration:underline}
     <div>
       <div class="page-kicker">Du devis à la livraison</div>
       <div class="page-title">Affaires</div>
-      <div class="subtabs" role="tablist"><button type="button" role="tab" aria-selected="false" onclick="go('devis')">Devis et factures</button><button type="button" class="on" role="tab" aria-selected="true">Commandes <span class="subtab-n" id="commandes-count">0 commande</span></button></div>
+      <div class="subtabs" role="tablist"><button type="button" role="tab" aria-selected="false" onclick="go('devis')">Devis et factures</button><button type="button" class="on" role="tab" aria-selected="true">Commandes <span class="subtab-n" id="commandes-count">0 commande</span></button><button type="button" role="tab" aria-selected="false" onclick="go('site')">Clients du site <span class="nav-badge site-badge" style="display:none">0</span></button></div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
       <input type="text" id="cmd-search" placeholder="Rechercher..." style="width:180px" oninput="renderCommandes()">
@@ -1316,6 +1342,25 @@ button.ag-client:hover{text-decoration:underline}
       </div>
     </div>
 
+  </div>
+</div>
+
+<div id="s-site" class="screen">
+  <div class="page-header">
+    <div>
+      <div class="page-kicker">Du devis à la livraison</div>
+      <div class="page-title">Affaires</div>
+      <div class="subtabs" role="tablist"><button type="button" role="tab" aria-selected="false" onclick="go('devis')">Devis et factures</button><button type="button" role="tab" aria-selected="false" onclick="go('commandes')">Commandes</button><button type="button" class="on" role="tab" aria-selected="true">Clients du site <span class="subtab-n" id="site-count">0 client</span></button></div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="search" id="site-search" placeholder="Client, ville, #1060…" style="width:200px" oninput="renderSiteClients()">
+      <button class="btn" data-sync-btn onclick="syncEverything()" title="Récupère aussi les nouvelles commandes du site">Tout mettre à jour</button>
+    </div>
+  </div>
+  <div class="page-content">
+    <div class="site-kpis" id="site-kpis"></div>
+    <div class="kb-bar" id="site-bar"></div>
+    <div class="site-grid" id="site-grid"></div>
   </div>
 </div>
 
@@ -2623,6 +2668,7 @@ function go(id){
   if(id==='params'){ renderCatalogue(); try{ paramTab('produits'); }catch(e){} }
   if(id==='devis'){renderDevisList();}
   if(id==='commandes'){renderCommandes();}
+  if(id==='site'){renderSiteClients();}
   if(id==='documents')window.CrmDocuments?.refresh();
 }
 
@@ -8857,6 +8903,114 @@ async function markQuoteInvoiced(num){
   toast('Devis '+num+' marqué facturé');
 }
 
+
+// ══════════════════════════════════════════════════════════════
+// CLIENTS DU SITE (Shopify) : un client par carte, ses commandes, la facture de chacune
+// ══════════════════════════════════════════════════════════════
+function siteFilter(){ try{ return localStorage.getItem('mp_site_filter') || ''; }catch(e){ return ''; } }
+function setSiteFilter(f){ try{ localStorage.setItem('mp_site_filter', f); }catch(e){} renderSiteClients(); }
+function siteOrders(){ return (commandesList||[]).filter(c=>c.operation_category==='shopify'); }
+function siteOrderToBill(c){ return c.statut!=='Annulé' && !orderInvoice(c); }
+function siteShortWhat(c){
+  const items = normalizeDocLineItems(c.line_items || []);
+  if(items.length) return items.map(l=>String(l.productName||(typeof PRODUCTS!=='undefined'&&PRODUCTS.find(x=>x.id===l.prodId)?.name)||l.prodId||'').replace(/^Chaise Martingale\s+/i,'')+' ×'+(l.qty||1)).join(', ');
+  return String(c.prod_name||'').replace(/Chaise Martingale\s+/gi,'').replace(/ x(\d+)/g,' ×$1');
+}
+function siteClients(){
+  const groups = new Map();
+  siteOrders().forEach(c=>{
+    // Même client : même société, sinon même fiche, sinon même e-mail
+    const co = String(c.company||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^(sarl|sas|sasu|eurl|ei|sa)\s+/,'').replace(/[^a-z0-9]+/g,'');
+    const key = co.length>=3 ? 'co:'+co : (c.prospect_id || (c.email||'').toLowerCase() || c.id);
+    if(!groups.has(key)) groups.set(key, {key, pid:c.prospect_id||null, orders:[]});
+    const g = groups.get(key); g.orders.push(c); if(!g.pid && c.prospect_id) g.pid = c.prospect_id;
+  });
+  return [...groups.values()].map(g=>{
+    g.orders.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const p = g.pid ? prospects.find(x=>x.id===g.pid) : null;
+    const last = g.orders[0];
+    const company = g.orders.map(o=>o.company).find(Boolean) || '';
+    g.name = company || p?.name || last.client_name || last.contact || 'Client du site';
+    g.person = [last.contact_name || last.client_name].filter(x=>x && x!==g.name).join('');
+    g.pro = !!(company || p?.siren || p?.raison_sociale);
+    g.ville = p?.ville || '';
+    g.dept = last.delivery_dept || p?.dept || '';
+    const live = g.orders.filter(o=>o.statut!=='Annulé');
+    g.ttc = live.reduce((s,o)=>s+(+o.total_ttc||0),0);
+    g.chairs = live.reduce((s,o)=>s+(+o.qty||0),0);
+    g.toBill = live.filter(siteOrderToBill);
+    g.last = new Date(last.created_at).getTime() || 0;
+    return g;
+  }).sort((a,b)=>b.last-a.last);
+}
+function updateSiteBadge(){
+  let n = 0; try{ n = siteOrders().filter(siteOrderToBill).length; }catch(e){}
+  document.querySelectorAll('.site-badge').forEach(b=>{ b.textContent = n; b.style.display = n ? '' : 'none'; });
+  return n;
+}
+function siteOrderRow(c){
+  const esc = escapeHTML, id = esc(c.id);
+  const inv = c.statut==='Annulé' ? null : orderInvoice(c);
+  const st = c.statut==='Payé' ? ['paid','Payée sur le site'] : c.statut==='Annulé' ? ['off','Annulée'] : ['wait','Paiement en attente'];
+  const act = c.statut==='Annulé' ? ''
+    : inv ? `<button type="button" class="site-inv" onclick="openStoredDocument('${esc(inv.num)}')" title="Voir la facture">${esc(inv.num)}${inv.statut==='Payée'?' · payée':''}</button>`
+    : `<button type="button" class="btn btn-sm btn-primary" onclick="openBillingForOrder('${id}')" title="Préparer et émettre la facture de cette commande">Facturer</button>`;
+  return `<li class="site-order${c.statut==='Annulé'?' cancel':''}">
+    <span class="so-num">${esc(c.devis_num||c.quote_num||'')}</span>
+    <span class="so-meta">${esc(frDay(c.created_at).replace(/\.$/,''))} · ${+c.qty||0} chaise${(+c.qty||0)>1?'s':''}</span>
+    <span class="so-amt">${formatDocMoney(+c.total_ttc||0)}</span>
+    <span class="so-what" title="${esc(siteShortWhat(c))}">${esc(siteShortWhat(c))}</span>
+    <span class="so-act">${act}</span>
+    <span class="so-st ${st[0]}">${st[1]}</span>
+  </li>`;
+}
+function siteCard(g){
+  const esc = escapeHTML;
+  const where = g.ville ? g.ville+(g.dept && !String(g.ville).includes(g.dept) ? ' ('+g.dept+')' : '') : (g.dept ? 'dépt '+g.dept : '');
+  const n = g.orders.length;
+  return `<article class="site-card${g.toBill.length?' todo':''}">
+    <div class="site-top"><b title="${esc(g.name)}">${esc(g.name)}</b>${g.pro?'<span class="site-pro">Pro</span>':''}<span class="site-amt">${formatDocMoney(g.ttc)}</span></div>
+    <div class="site-sub">${[g.person, where, n+' commande'+(n>1?'s':''), g.chairs+' chaise'+(g.chairs>1?'s':'')].filter(Boolean).map(esc).join(' · ')}</div>
+    <ul class="site-orders">${g.orders.map(siteOrderRow).join('')}</ul>
+    <div class="site-foot">${g.pid?`<button type="button" class="kb-more" style="padding:0" onclick="openFiche('${esc(g.pid)}')">Fiche client</button>`:'<span></span>'}<span>${g.toBill.length?g.toBill.length+' à facturer':'À jour'}</span></div>
+  </article>`;
+}
+function renderSiteClients(){
+  const grid = document.getElementById('site-grid');
+  const toBillN = updateSiteBadge();
+  if(!grid) return;
+  const esc = escapeHTML;
+  const all = siteClients();
+  let f = siteFilter();
+  if(!['todo','done','all'].includes(f)) f = toBillN ? 'todo' : 'all';
+  const q = (document.getElementById('site-search')?.value||'').trim().toLowerCase();
+  const qPhone = (typeof isPhoneQuery==='function' && isPhoneQuery(q)) ? phoneNational(q) : '';
+  let list = all.filter(g=> f==='todo' ? g.toBill.length : f==='done' ? !g.toBill.length && g.orders.some(o=>o.statut!=='Annulé') : true);
+  if(q) list = list.filter(g=>{
+    const hay = [g.name, g.person, g.ville, g.dept, ...g.orders.flatMap(o=>[o.devis_num, o.quote_num, o.email, o.prod_name, o.client_name, o.company])].join(' ').toLowerCase();
+    if(hay.includes(q)) return true;
+    return !!qPhone && g.orders.some(o=>phoneNational(o.tel||'')===qPhone);
+  });
+  const live = siteOrders().filter(o=>o.statut!=='Annulé');
+  const toBill = live.filter(siteOrderToBill);
+  const kpi = (v,l,cls='') => `<div class="site-kpi ${cls}"><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`;
+  const kp = document.getElementById('site-kpis');
+  if(kp) kp.innerHTML = kpi(all.length, 'clients du site')
+    + kpi(live.length, 'commandes')
+    + kpi(live.reduce((s,o)=>s+(+o.qty||0),0), 'chaises')
+    + kpi(formatDocMoney(live.reduce((s,o)=>s+(+o.total_ttc||0),0)), 'CA TTC')
+    + kpi(toBill.length, toBill.length ? 'à facturer, '+formatDocMoney(toBill.reduce((s,o)=>s+(+o.total_ttc||0),0)) : 'tout est facturé', toBill.length?'todo':'');
+  const bar = document.getElementById('site-bar');
+  const nTodo = all.filter(g=>g.toBill.length).length;
+  if(bar) bar.innerHTML = `<div class="kb-seg" role="group" aria-label="Filtre">`
+    + [['todo','À facturer ('+nTodo+')'],['done','Facturés'],['all','Tous']].map(([k,t])=>`<button type="button" class="${f===k?'on':''}" aria-pressed="${f===k}" onclick="setSiteFilter('${k}')">${esc(t)}</button>`).join('')
+    + `</div>`;
+  const cnt = document.getElementById('site-count');
+  if(cnt) cnt.textContent = all.length+' client'+(all.length>1?'s':'');
+  grid.innerHTML = list.length ? list.map(siteCard).join('')
+    : `<div class="site-empty">${q?'Aucun client du site ne correspond.':f==='todo'?'Toutes les commandes du site ont leur facture.':'Aucune commande du site pour l’instant. Elles arrivent toutes seules depuis Shopify.'}</div>`;
+}
+
 // ── Facture d'une commande du site (Shopify) : même fenêtre, lignes et montants repris de la commande
 function findOrder(id){ return commandesList.find(c=>c.id===id || c.supabase_id===id || c.devis_num===id) || null; }
 
@@ -10483,6 +10637,7 @@ async function loadCommandes(){
   }));
   saveCmdLocal();
   try{ renderCommandes(); updateCmdBadge(); renderToday(); }catch(e){}
+  try{ renderSiteClients(); }catch(e){}
 }
 
 // ── Called after generating a PDF
@@ -10691,6 +10846,7 @@ async function afDrop(id, col){
 }
 
 function renderDevisList(){
+  try{ if(document.getElementById('s-site')?.classList.contains('active')) renderSiteClients(); else updateSiteBadge(); }catch(e){}
   // Vue cartes ou liste
   const afv = afView(), afBar = document.getElementById('af-bar');
   if(afBar) afBar.innerHTML = `<div class="kb-seg" role="group" aria-label="Affichage"><button type="button" class="${afv==='kanban'?'on':''}" aria-pressed="${afv==='kanban'}" onclick="setAffairesView('kanban')">Tableau</button><button type="button" class="${afv==='list'?'on':''}" aria-pressed="${afv==='list'}" onclick="setAffairesView('list')">Liste</button></div>`;
@@ -11286,12 +11442,12 @@ function renderCommandes(){
   if(el('cmd-reste-val'))   el('cmd-reste-val').textContent   = fmt(totalReste);
 
   const search = (document.getElementById('cmd-search')?.value||'').toLowerCase();
-  const filtered = commandesList.filter(c =>
+  const filtered = commandesList.filter(c => c.operation_category!=='shopify' && (
     !search ||
     (c.contact||'').toLowerCase().includes(search) ||
     (c.prod_name||'').toLowerCase().includes(search) ||
     (c.devis_num||'').toLowerCase().includes(search)
-  );
+  ));
 
   if(count) count.textContent = filtered.length+' commande'+(filtered.length>1?'s':'');
 
