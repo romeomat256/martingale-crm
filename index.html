@@ -11521,6 +11521,10 @@ function ajouterVenteSite(){
   });
 }
 
+// Nom affiché d'une commande : la fiche client, sinon la société, sinon le contact
+function cmdClientName(c){
+  return (c.prospect_id && getProspectName(c.prospect_id)) || c.company || c.client_name || c.contact || '—';
+}
 function renderCommandes(){
   const list = document.getElementById('commandes-list');
   const count = document.getElementById('commandes-count');
@@ -11550,6 +11554,7 @@ function renderCommandes(){
   const search = (document.getElementById('cmd-search')?.value||'').toLowerCase();
   const filtered = commandesList.filter(c => c.operation_category!=='shopify' && (
     !search ||
+    cmdClientName(c).toLowerCase().includes(search) ||
     (c.contact||'').toLowerCase().includes(search) ||
     (c.prod_name||'').toLowerCase().includes(search) ||
     (c.devis_num||'').toLowerCase().includes(search)
@@ -11618,8 +11623,8 @@ function renderCommandes(){
         return '<tr style="border-bottom:1px solid #F5F4EF;cursor:pointer" onclick="toggleCmdDetail(&quot;'+c.id+'&quot;">'
           // Client
           + '<td style="padding:8px 10px;white-space:nowrap">'
-            + '<div style="font-weight:600;color:#1A1A1A">'+(c.contact||'—')+'</div>'
-            + (c.devis_num ? '<div style="font-size:10px;color:#aaa">'+c.devis_num+'</div>' : '')
+            + '<div style="font-weight:600;color:#1A1A1A">'+escapeHTML(cmdClientName(c))+'</div>'
+            + (c.devis_num ? '<div style="font-size:10px;color:#aaa">'+escapeHTML(c.devis_num)+'</div>' : '')
           + '</td>'
           // Produit
           + '<td style="padding:8px 10px">'
