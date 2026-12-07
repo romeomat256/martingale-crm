@@ -476,6 +476,7 @@ body.nd-open{overflow:hidden}
 .site-order .so-st{grid-column:1/-1;font-size:10px;font-weight:600}
 .so-st.paid{color:var(--vert-ok,#2E7D32)}.so-st.wait{color:#B26A00}.so-st.off{color:#C0392B}
 .site-order.cancel{opacity:.55}
+.so-sent{font-size:11px;color:var(--vert-ok,#2E7D32);font-weight:600;white-space:nowrap}
 .site-inv{border:1px solid #D4D3B8;background:#F7F5F0;border-radius:6px;cursor:pointer;padding:3px 8px;font-size:11px;color:#403F21;font-family:inherit}
 .site-foot{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--gris-l)}
 .site-empty{font-size:12px;color:var(--gris-l);text-align:center;padding:40px;grid-column:1/-1}
@@ -5902,33 +5903,78 @@ function defaultSendMessage(d){
       : [greet+',', 'Merci pour l’intérêt que vous portez à nos chaises MARTINGALE.\nSuite à nos échanges, vous trouverez ci-joint notre proposition commerciale pour '+what+'.', delay, 'N’hésitez pas à me faire part de vos impressions ou de vos éventuelles questions. Nous pouvons naturellement ajuster notre proposition en fonction de vos besoins.', 'Je reste à votre disposition et serai ravi de vous accompagner dans ce projet.', 'Très belle journée,', 'Bien cordialement,\n'+quoteMailSignature(false)];
     return {subject: en ? 'Martingale Paris quote · Rattan chairs' : 'Devis Martingale Paris - Chaises en rotin', message: body.filter(Boolean).join('\n\n')};
   }
+  // Facture : « Voici votre facture Martingale », PDF joint. Déjà réglée (site, virement reçu) : on le dit.
   const label = d.type==='FAC' ? (en?'deposit invoice':'facture d’acompte') : (en?'invoice':'facture');
+  const paid = d.statut==='Payée';
+  const greet = sendGreetings(d).def;
   return en
-    ? {subject:'Martingale Paris '+label+' '+d.num, message:sendGreetings(d).def+',\n\nPlease find attached your '+label+' '+d.num+'.\nBank details are on the document.\n\nThank you for your trust.\n\nBest regards,\n'+quoteMailSignature(true)}
-    : {subject:'Votre '+label+' Martingale Paris '+d.num, message:sendGreetings(d).def+',\n\nVous trouverez ci-joint votre '+label+' '+d.num+'.\nLes coordonnées bancaires figurent sur le document.\n\nMerci encore pour votre confiance.\n\nBien cordialement,\n'+quoteMailSignature(false)};
+    ? {subject:'Your Martingale '+label+' '+d.num, message:[greet+',', 'Here is your Martingale '+label+' '+d.num+', attached.', paid?'It has already been paid: nothing more to do on your side.':'Bank details are on the document.', 'Thank you again for your trust.', 'Have a lovely day,', 'Best regards,\n'+quoteMailSignature(true)].join('\n\n')}
+    : {subject:'Votre '+label+' Martingale '+d.num, message:[greet+',', 'Voici votre '+label+' Martingale '+d.num+', en pièce jointe.', paid?'Elle est déjà réglée : vous n’avez rien à faire.':'Les coordonnées bancaires figurent sur le document.', 'Merci encore pour votre confiance.', 'Très belle journée,', 'Bien cordialement,\n'+quoteMailSignature(false)].join('\n\n')};
+}
+
+// ── Envoi par la boîte Gmail : le CRM dépose le mail, le script Google de la boîte l'envoie (chaque minute).
+const GMAIL_SENDER_FRESH_MS = 15*60*1000;
+async function loadGmailSender(){
+  if(!sb||NOT_CONFIGURED) return window.__gmailSender || {};
+  try{ const {data} = await sb.rpc('crm_gmail_sender'); window.__gmailSender = data || {}; }catch(e){}
+  return window.__gmailSender || {};
+}
+function gmailSenderActive(){
+  const g = window.__gmailSender || {};
+  return !!(g.mailbox && g.seen_at && Date.now()-new Date(g.seen_at).getTime() < GMAIL_SENDER_FRESH_MS);
+}
+// Derniers envois par document : { 'FACT-000042': {status, sent_at, error} }
+async function loadOutbox(){
+  if(!sb||NOT_CONFIGURED) return window.__outbox || {};
+  const {data,error} = await sb.from('crm_outbox').select('id,doc_num,status,sent_at,error,created_at').order('created_at',{ascending:false}).limit(400);
+  if(error){ console.warn('crm_outbox', error.message); return window.__outbox || {}; }
+  const m = {};
+  (data||[]).forEach(r=>{ if(!r.doc_num) return; const cur = m[r.doc_num];
+    if(!cur || (cur.status!=='sent' && r.status==='sent') || (cur.status===r.status && new Date(r.created_at)>new Date(cur.created_at))) m[r.doc_num] = r; });
+  window.__outbox = m; window.__outboxLoaded = true;
+  return m;
+}
+function outboxOf(num){ return (window.__outbox||{})[num] || null; }
+// Suit le mail jusqu'à son départ (3 minutes au plus), puis prévient.
+function watchOutbox(id, num, to){
+  let n = 0;
+  const tick = async () => {
+    n++;
+    const {data} = await sb.from('crm_outbox').select('status,error,sent_at,doc_num,created_at').eq('id', id).maybeSingle();
+    if(data){ window.__outbox = window.__outbox || {}; window.__outbox[num] = {...data, id}; }
+    if(data?.status==='sent'){ toast(num+' envoyé depuis Gmail à '+to+', PDF joint ✓'); try{ renderSiteClients(); }catch(e){} return; }
+    if(data?.status==='error'){ toast('Envoi de '+num+' impossible : '+(data.error||'erreur Gmail'),'error'); try{ renderSiteClients(); }catch(e){} return; }
+    if(n < 18) setTimeout(tick, 10000);
+    else toast(num+' attend toujours le passage du script Gmail. Il partira dès que ta boîte répond.');
+  };
+  setTimeout(tick, 8000);
 }
 
 function openSendDocument(id){
   const d = findQuoteRecord(id);
   if(!d) return;
+  if(!window.__gmailSender) loadGmailSender().then(()=>{ if(document.getElementById('send-doc-overlay') && gmailSenderActive()) openSendDocument(id); });
   document.getElementById('send-doc-overlay')?.remove();
   const def = defaultSendMessage(d);
   const en = d.docLocale==='US'||d.docLocale==='UK';
   const ov = document.createElement('div');
   ov.id='send-doc-overlay';
-  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:700;display:flex;align-items:center;justify-content:center;padding:20px';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:5100;display:flex;align-items:center;justify-content:center;padding:20px';
   ov.innerHTML=`<div style="background:#fff;border-radius:12px;width:560px;max-width:96vw;max-height:94vh;overflow:auto;padding:24px 26px;display:flex;flex-direction:column;gap:12px">
     <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:16px;font-weight:600">Envoyer ${escapeHTML(d.num)}</div><button type="button" aria-label="Fermer" onclick="this.closest('#send-doc-overlay').remove()" style="border:0;background:none;font-size:22px;cursor:pointer;color:#999">×</button></div>
-    <div style="font-size:12px;color:#888">Le ${d.type==='DEV'?'devis':'document'} part en pièce jointe PDF : « ${escapeHTML(sendPdfName(d))} ».</div>
+    <div style="font-size:12px;color:#888">Le ${d.type==='DEV'?'devis':'document'} part en pièce jointe PDF : « ${escapeHTML(sendPdfName(d))} ».${gmailSenderActive()?' Envoyé depuis '+escapeHTML(window.__gmailSender.mailbox)+', il se range dans tes Envoyés.':''}</div>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Destinataire</span><input id="sd-to" type="email" value="${escapeHTML(d.email||'')}" placeholder="client@exemple.fr"></label>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Objet</span><input id="sd-subject" type="text" value="${escapeHTML(def.subject)}"></label>
     <div class="sd-greet" role="group" aria-label="Formule d’appel">${sendGreetings(d).opts.map(o=>`<button type="button" class="ag-chip${o.t===sendGreetings(d).def?' is-on':''}" data-greet="${escapeHTML(o.t)}">${escapeHTML(o.t)}</button>`).join('')}</div>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Message</span><textarea id="sd-message" rows="9">${escapeHTML(def.message)}</textarea></label>
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
       <button type="button" class="btn" id="sd-pdf">Télécharger le PDF</button>
-      <button type="button" class="btn" id="sd-gmail">Ouvrir dans Gmail</button>
-      <button type="button" class="btn btn-primary" id="sd-send">Envoyer</button>
-    </div></div>`;
+      ${gmailSenderActive()
+        ? '<button type="button" class="btn btn-primary" id="sd-gmail-send">Envoyer depuis Gmail</button>'
+        : '<button type="button" class="btn" id="sd-gmail">Ouvrir dans Gmail</button><button type="button" class="btn btn-primary" id="sd-send">Envoyer</button>'}
+    </div>
+    ${gmailSenderActive()?'':'<div style="font-size:11px;color:#999">Pour que le mail parte de ta boîte Gmail avec le PDF joint : mets à jour le script Google de ta boîte et exécute « installerEnvoi » une fois.</div>'}
+    </div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
   ov.querySelectorAll('.sd-greet [data-greet]').forEach(b=>b.addEventListener('click', ()=>{
@@ -5969,13 +6015,35 @@ function openSendDocument(id){
     try{ await downloadPdf(); toast('PDF téléchargé'); }catch(e){ toast('PDF impossible : '+(e.message||e),'error'); }
     finally{ done(); }
   };
-  document.getElementById('sd-gmail').onclick = async ev => {
+  const gsend = document.getElementById('sd-gmail-send');
+  if(gsend) gsend.onclick = async ev => {
+    const btn = ev.currentTarget;
+    const to = val('sd-to');
+    if(!/^\s*[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}\s*(,\s*[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}\s*){0,4}$/i.test(to)){ toast('Adresse du destinataire à vérifier','error'); document.getElementById('sd-to').focus(); return; }
+    const done = busy(btn, 'Préparation du PDF…');
+    try{
+      const pdf = await getPdf();
+      btn.textContent = 'Envoi…';
+      const {data, error} = await sb.from('crm_outbox').insert({doc_num:d.num, prospect_id:d.prospectId||null, to_email:to, subject:val('sd-subject'), body:val('sd-message'), filename:sendPdfName(d), pdf_base64:pdf}).select('id').single();
+      if(error) throw new Error(error.message);
+      window.__outbox = window.__outbox || {}; window.__outbox[d.num] = {id:data.id, status:'pending', created_at:new Date().toISOString()};
+      toast('Part de ta boîte Gmail dans la minute, PDF joint.');
+      ov.remove();
+      if(d.type==='DEV' && d.prospectId) closeQuoteTasks(d.prospectId, 'sent');
+      try{ renderSiteClients(); }catch(e){}
+      watchOutbox(data.id, d.num, to);
+    }catch(e){ toast('Envoi impossible : '+(e.message||e),'error'); }
+    finally{ done(); }
+  };
+  const gopen = document.getElementById('sd-gmail');
+  if(gopen) gopen.onclick = async ev => {
     const done = busy(ev.currentTarget, 'Préparation…');
     try{ await downloadPdf(); openGmail(); toast('Le PDF est téléchargé : glisse-le dans le mail Gmail.'); }
     catch(e){ toast('PDF impossible : '+(e.message||e),'error'); }
     finally{ done(); }
   };
-  document.getElementById('sd-send').onclick = async ev => {
+  const rsend = document.getElementById('sd-send');
+  if(rsend) rsend.onclick = async ev => {
     const btn = ev.currentTarget;
     const done = busy(btn, 'Préparation du PDF…');
     try{
@@ -8953,7 +9021,7 @@ function siteOrderRow(c){
   const inv = c.statut==='Annulé' ? null : orderInvoice(c);
   const st = c.statut==='Payé' ? ['paid','Payée sur le site'] : c.statut==='Annulé' ? ['off','Annulée'] : ['wait','Paiement en attente'];
   const act = c.statut==='Annulé' ? ''
-    : inv ? `<button type="button" class="site-inv" onclick="openStoredDocument('${esc(inv.num)}')" title="Voir la facture">${esc(inv.num)}${inv.statut==='Payée'?' · payée':''}</button>`
+    : inv ? `<button type="button" class="site-inv" onclick="openStoredDocument('${esc(inv.num)}')" title="Voir la facture">${esc(inv.num)}${inv.statut==='Payée'?' · payée':''}</button>${siteSendButton(inv)}`
     : `<button type="button" class="btn btn-sm btn-primary" onclick="openBillingForOrder('${id}')" title="Préparer et émettre la facture de cette commande">Facturer</button>`;
   return `<li class="site-order${c.statut==='Annulé'?' cancel':''}">
     <span class="so-num">${esc(c.devis_num||c.quote_num||'')}</span>
@@ -8963,6 +9031,12 @@ function siteOrderRow(c){
     <span class="so-act">${act}</span>
     <span class="so-st ${st[0]}">${st[1]}</span>
   </li>`;
+}
+function siteSendButton(inv){
+  const esc = escapeHTML, o = outboxOf(inv.num);
+  if(o?.status==='pending' || o?.status==='sending') return '<span class="so-sent">Envoi en cours…</span>';
+  if(o?.status==='sent') return `<span class="so-sent" title="Envoyée depuis Gmail">Envoyée ${esc(frDay(o.sent_at).replace(/\.$/,''))}</span><button type="button" class="kb-more" style="padding:0 2px" onclick="openSendDocument('${esc(inv.num)}')">Renvoyer</button>`;
+  return `<button type="button" class="btn btn-sm${o?.status==='error'?'':' btn-primary'}" onclick="openSendDocument('${esc(inv.num)}')" title="${o?.status==='error'?esc('Échec : '+(o.error||'')):'Envoyer la facture au client, PDF joint'}">${o?.status==='error'?'Réessayer l’envoi':'Envoyer'}</button>`;
 }
 function siteCard(g){
   const esc = escapeHTML;
@@ -8976,6 +9050,10 @@ function siteCard(g){
   </article>`;
 }
 function renderSiteClients(){
+  if(!window.__outboxLoaded && !window.__outboxLoading && sb && !NOT_CONFIGURED){
+    window.__outboxLoading = true;
+    Promise.all([loadOutbox(), loadGmailSender()]).then(()=>{ window.__outboxLoading = false; renderSiteClients(); }).catch(()=>{ window.__outboxLoading = false; });
+  }
   const grid = document.getElementById('site-grid');
   const toBillN = updateSiteBadge();
   if(!grid) return;
@@ -9273,7 +9351,9 @@ async function billingEmit(){
     closeBilling();
     try{ renderInvoiceDrafts(); renderDevisList(); renderCommandes(); }catch(e){}
     toast('Facture '+issued.num+' émise ✓');
-    openDocViewer((record.type==='FAC'?'Facture d’acompte ':'Facture ')+issued.num, issued.invoiceHtml);
+    // Commande du site : la facture part au client dans la foulée, mail prêt dans la fenêtre d'envoi.
+    if(order && findQuoteRecord(issued.num)){ try{ await loadGmailSender(); }catch(e){} openSendDocument(issued.num); }
+    else openDocViewer((record.type==='FAC'?'Facture d’acompte ':'Facture ')+issued.num, issued.invoiceHtml);
   }catch(e){
     st.busy = false;
     toast(e.message||String(e),'error');

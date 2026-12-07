@@ -7,7 +7,9 @@
  *     ni promotions, ni réseaux sociaux, ni notifications ; ni newsletters, ni « noreply »,
  *     ni banques, transporteurs ou outils connus). Le serveur les trie ensuite : fiche créée
  *     seulement pour une vraie demande client, sinon le mail est effacé du CRM.
- * Le script ne fait que lire. Il n'envoie, ne modifie et ne supprime aucun mail.
+ * La lecture ne modifie et ne supprime aucun mail.
+ * Envoi (facultatif, à activer avec « installerEnvoi ») : les devis et factures que tu envoies depuis le CRM
+ * partent de cette boîte, PDF joint, et se rangent dans tes Envoyés. Rien d'autre n'est envoyé.
  *
  * INSTALLATION (une seule fois)
  * 1. Ouvre script.google.com avec le compte Google de ta boîte Martingale, puis « Nouveau projet ».
@@ -29,9 +31,17 @@
  * - toutes les 10 minutes : les mails des 2 derniers jours
  * - chaque nuit : les 30 derniers jours (rattrape les fiches créées entre-temps)
  * Pour tout arrêter : exécute « desinstaller ».
+ *
+ * ENVOI DES DEVIS ET FACTURES DEPUIS CETTE BOÎTE (une seule fois)
+ * 1. Colle la nouvelle version de ce fichier à la place de l'ancienne. Enregistre.
+ * 2. Choisis « installerEnvoi » dans la liste des fonctions, puis Exécuter.
+ *    Google redemande l'autorisation, cette fois pour envoyer des mails : accepte.
+ * Ensuite, chaque minute, le script envoie les mails préparés dans le CRM (bouton « Envoyer depuis Gmail »).
+ * À faire dans UNE seule boîte : celle d'où doivent partir les mails. Pour arrêter : « desinstallerEnvoi ».
  */
 
 const CRM_URL = 'https://hduxtygzhesmclxanocj.supabase.co/functions/v1/messages-ingest';
+const ENVOI_URL = 'https://hduxtygzhesmclxanocj.supabase.co/functions/v1/gmail-outbox';
 const ADRESSES_PAR_RECHERCHE = 12;   // contacts regroupés dans une même recherche Gmail
 const MESSAGES_PAR_ENVOI = 40;       // messages envoyés au CRM par appel
 const TAILLE_MAX_TEXTE = 20000;      // caractères conservés par mail
@@ -303,6 +313,62 @@ function appelCrm_(methode, donnees) {
   const code = reponse.getResponseCode();
   if (code === 401) throw new Error('Clé refusée par le CRM : CRM_SECRET ne correspond pas au secret saisi dans Supabase.');
   if (code === 503) throw new Error('Le secret MESSAGES_INGEST_SECRET n\'est pas encore enregistré dans Supabase.');
+  if (code !== 200) throw new Error('Le CRM a répondu ' + code + ' : ' + reponse.getContentText().slice(0, 200));
+  return JSON.parse(reponse.getContentText());
+}
+
+/* ── ENVOI DES DEVIS ET FACTURES ───────────────────────────────────────────── */
+
+/** À exécuter une fois, dans la boîte d'où doivent partir les devis et factures. */
+function installerEnvoi() {
+  desinstallerEnvoi();
+  ScriptApp.newTrigger('envoyerDocuments').timeBased().everyMinutes(1).create();
+  const bilan = envoyerDocuments();
+  Logger.log('Envoi depuis Gmail activé pour ' + Session.getEffectiveUser().getEmail() + '. Premier passage : ' + JSON.stringify(bilan));
+}
+
+function desinstallerEnvoi() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'envoyerDocuments') ScriptApp.deleteTrigger(t);
+  });
+}
+
+/** Chaque minute : prend les mails préparés dans le CRM et les envoie, PDF joint. */
+function envoyerDocuments() {
+  const moi = Session.getEffectiveUser().getEmail();
+  const reponse = appelEnvoi_({ action: 'claim', mailbox: moi });
+  const bilan = { envoyes: 0, erreurs: 0 };
+  (reponse.items || []).forEach(function (m) {
+    try {
+      const pdf = Utilities.newBlob(Utilities.base64Decode(m.pdf_base64), 'application/pdf', m.filename);
+      GmailApp.sendEmail(m.to, m.subject, m.body, { attachments: [pdf], htmlBody: texteEnHtml_(m.body) });
+      appelEnvoi_({ action: 'done', id: m.id, ok: true });
+      bilan.envoyes++;
+    } catch (e) {
+      appelEnvoi_({ action: 'done', id: m.id, ok: false, error: String((e && e.message) || e) });
+      bilan.erreurs++;
+    }
+  });
+  return bilan;
+}
+
+// Le texte du CRM, mis en forme comme un mail écrit dans Gmail
+function texteEnHtml_(texte) {
+  const echappe = String(texte).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return '<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:small">'
+    + echappe.split(/\n{2,}/).map(function (p) { return '<p style="margin:0 0 1em">' + p.replace(/\n/g, '<br>') + '</p>'; }).join('')
+    + '</div>';
+}
+
+function appelEnvoi_(donnees) {
+  const cle = PropertiesService.getScriptProperties().getProperty('CRM_SECRET');
+  if (!cle) throw new Error('Propriété CRM_SECRET manquante : Paramètres du projet > Propriétés du script.');
+  const reponse = UrlFetchApp.fetch(ENVOI_URL, {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(donnees),
+    headers: { 'x-crm-secret': cle }, muteHttpExceptions: true
+  });
+  const code = reponse.getResponseCode();
+  if (code === 401) throw new Error('Clé refusée par le CRM : CRM_SECRET ne correspond pas au secret saisi dans Supabase.');
   if (code !== 200) throw new Error('Le CRM a répondu ' + code + ' : ' + reponse.getContentText().slice(0, 200));
   return JSON.parse(reponse.getContentText());
 }
