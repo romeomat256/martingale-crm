@@ -459,10 +459,11 @@ body.nd-open{overflow:hidden}
 .site-kpi span{font-size:11px;color:var(--gris-l)}
 .site-kpi.todo{border-color:#403F21;background:#F7F5F0}
 .site-list{display:flex;flex-direction:column;gap:6px;margin-top:12px}
-.site-row{display:grid;grid-template-columns:minmax(0,280px) minmax(0,1fr) auto 118px 16px;gap:12px;align-items:center;background:#fff;border:1px solid var(--ligne);border-radius:9px;padding:10px 14px;cursor:pointer;font:inherit;text-align:left;width:100%;color:inherit}
+.site-row{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr) auto 118px 16px;gap:12px;align-items:center;background:#fff;border:1px solid var(--ligne);border-radius:9px;padding:10px 14px;cursor:pointer;font:inherit;text-align:left;width:100%;color:inherit}
 .site-row:hover{border-color:var(--vert-moyen)}
 .site-row.open{border-color:#403F21;border-bottom-left-radius:0;border-bottom-right-radius:0}
 .site-row .sr-name{display:flex;align-items:center;gap:6px;min-width:0}
+.site-row .sr-num{font-size:12px;font-weight:700;color:#403F21;background:#F0EFE6;border-radius:6px;padding:2px 7px;white-space:nowrap;font-variant-numeric:tabular-nums;flex:none}
 .site-row .sr-name b{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .site-row .sr-meta{font-size:11px;color:var(--gris-l);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .site-row .sr-amt{font-size:13px;font-weight:700;white-space:nowrap;text-align:right}
@@ -9061,8 +9062,9 @@ function siteRow(g, open){
     : toSend ? `<span class="sr-pill send">${toSend>1?toSend+' factures à envoyer':'Facture à envoyer'}</span>`
     : '<span class="sr-pill ok">Facturé, envoyé</span>';
   const where = g.ville || (g.dept ? 'dépt '+g.dept : '');
+  const nums = g.orders.map(o=>o.devis_num||o.quote_num).filter(Boolean);
   return `<button type="button" class="site-row${open?' open':''}" aria-expanded="${open}" data-k="${esc(g.key)}" onclick="toggleSiteRow(this.dataset.k)">
-    <span class="sr-name"><b title="${esc(g.name)}">${esc(g.name)}</b>${g.pro?'<span class="site-pro">Pro</span>':''}</span>
+    <span class="sr-name"><span class="sr-num" title="${esc(nums.join(', '))}">${esc(nums.slice(0,2).join(' '))}${nums.length>2?' +'+(nums.length-2):''}</span><b title="${esc(g.name)}">${esc(g.name)}</b>${g.pro?'<span class="site-pro">Pro</span>':''}</span>
     <span class="sr-meta">${[where, n+' commande'+(n>1?'s':''), g.chairs+' chaise'+(g.chairs>1?'s':''), lastDay].filter(Boolean).map(esc).join(' · ')}</span>
     <span class="sr-amt">${formatDocMoney(g.ttc)}</span>
     ${pill}
