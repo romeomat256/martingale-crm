@@ -1184,6 +1184,7 @@ button.ag-client:hover{text-decoration:underline}
         <option>Relance</option><option>En attente chantier</option><option>Gagné</option><option>Perdu</option>
       </select>
       <select id="fiche-responsable-select" onchange="saveFicheResponsable(this.value)" title="Qui suit ce client" aria-label="Responsable de la fiche" style="display:none;font-size:12px;padding:5px 10px;border:1px solid var(--border);border-radius:7px;font-family:inherit"></select>
+      <button type="button" class="btn btn-primary btn-sm" id="fiche-express-btn" hidden onclick="quickQuote(currentProspectId)" title="Devis rempli avec la demande, livraison calculée, puis envoi au client">Devis express</button>
       <button type="button" class="btn btn-primary btn-sm" id="fiche-quote-btn" onclick="openDocGenerator(currentProspectId)">Faire un devis</button>
       <button class="btn btn-danger btn-sm" onclick="deleteCurrentProspect()">Supprimer</button>
     </div>
@@ -5077,12 +5078,10 @@ function openDocGenerator(prospectId){
   } else {
     dgLignes.push({id:'ligne-'+Date.now(), prodId: '', qty: defaultQty, remise: 0});
   }
-  // If prospect has multiple products, add them all
-  if(p && (p.produits||[]).length > 1){
-    dgLignes = [];
-    p.produits.forEach(item=>{
-      dgLignes.push({id:'ligne-'+Date.now()+Math.random(), prodId: resolveProspectProduct(item)?.id || '', qty: item.qty||1, remise: 0});
-    });
+  // Demande du client : une ligne par modèle connu (doublons retirés)
+  const demand = p ? prospectDemandLines(p) : [];
+  if(demand.length){
+    dgLignes = demand.map(l=>({id:'ligne-'+Date.now()+Math.random(), prodId: l.prodId, qty: l.qty, remise: 0}));
   }
   renderLignesProduits();
   syncVatControlVisibility('dg');
@@ -5162,10 +5161,11 @@ function mapCompanyResult(r){
   };
 }
 
-async function searchCompanies(q){
+async function searchCompanies(q, dept){
   const query = String(q||'').trim();
   if(query.replace(/\s/g,'').length < 3) return [];
-  const url = 'https://recherche-entreprises.api.gouv.fr/search?per_page=8&q='+encodeURIComponent(query);
+  const d = /^(\d{2,3}|2[AB])$/i.test(String(dept||'').trim()) ? '&departement='+encodeURIComponent(String(dept).trim().toUpperCase()) : '';
+  const url = 'https://recherche-entreprises.api.gouv.fr/search?per_page=8&q='+encodeURIComponent(query)+d;
   const r = await fetch(url);
   if(r.status === 429) throw new Error('Trop de recherches, patiente une seconde');
   if(!r.ok) throw new Error('Annuaire indisponible ('+r.status+')');
@@ -8874,6 +8874,60 @@ async function autoCompleteCompany(p){
   if(!c) return false;
   return saveProspectCompany(p, c);
 }
+// Adresse du client retrouvée dans l'annuaire : même nom (enseigne ou raison sociale), en activité,
+// dans le département connu. Une seule entreprise doit correspondre, sinon on ne devine pas.
+const companyLocateTried = new Set();
+async function autoLocateProspect(p){
+  if(!p || p.siren || !p.id || /^(temp|local)-/.test(p.id) || companyLocateTried.has(p.id)) return false;
+  const name = String(p.name||'').trim();
+  if(name.length < 4 || /@/.test(name)) return false;
+  companyLocateTried.add(p.id);
+  const norm = v => dupNorm(v).replace(/^(sarl|sas|sasu|eurl|sa|snc|sci)\s+/, '').replace(/\s+/g,'');
+  const want = norm(name);
+  const res = await searchCompanies(name, p.dept);
+  const hits = res.filter(c=>!c.closed && [c.enseigne, c.legalName].some(v=>v && norm(v)===want));
+  const uniq = [...new Map(hits.map(c=>[c.siren, c])).values()];
+  if(uniq.length !== 1) return false;
+  const c = uniq[0];
+  const ok = await saveProspectCompany(p, c);
+  if(!ok) return false;
+  // Lieu de livraison : l'établissement trouvé (le restaurant), sinon le siège
+  const extra = {};
+  const city = c.etabCity || c.city, dept = c.etabDept || c.dept;
+  if(!p.ville && city) extra.ville = city;
+  if(!p.dept && /^\d{2,3}$/.test(dept)) extra.dept = dept;
+  if(c.etabAddress) extra.adresse = c.etabAddress;
+  const zip = (String(c.etabAddress||'').match(/\b(\d{5})\b/)||[])[1];
+  if(zip) extra.code_postal = zip;
+  if(Object.keys(extra).length){
+    Object.assign(p, extra); saveLocal();
+    if(sb && !NOT_CONFIGURED && currentUser){ try{ await sb.from('prospects').update(extra).eq('id', p.id); }catch(e){} }
+  }
+  return true;
+}
+
+// Devis express : la demande du site devient un devis prêt à partir, en un clic.
+// Modèle et quantité tirés de la demande, adresse et livraison retrouvées, puis la fenêtre d'envoi s'ouvre.
+// S'il manque quelque chose (modèle inconnu, lieu de livraison, e-mail), le devis reste ouvert pour le compléter.
+async function quickQuote(pid){
+  const p = prospects.find(x=>x.id===pid);
+  if(!p) return;
+  const btn = document.getElementById('fiche-express-btn');
+  const old = btn?.textContent; if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
+  const done = () => { if(btn){ btn.disabled = false; if(btn.textContent==='Préparation…') btn.textContent = old; } };
+  try{
+    if(!p.siren || !p.dept){ try{ if(await autoLocateProspect(p) && currentProspectId===p.id) populateFiche(p.id); }catch(e){} }
+    openDocGenerator(pid);
+    await new Promise(r=>setTimeout(r, 200));
+    const missing = [];
+    if(!prospectDemandLines(p).length) missing.push('le modèle');
+    if(!String(document.getElementById('dg-dept')?.value||'').trim()) missing.push('le département de livraison');
+    if(!/@/.test(String(document.getElementById('dg-email')?.value||''))) missing.push('l’e-mail du client');
+    if(missing.length){ toast('Devis prêt, il manque '+missing.join(', ')+' : complète puis « Créer et envoyer ».','error'); return; }
+    await generateAndPrint({send:true});
+  } finally { done(); }
+}
+
 async function autoCompleteCompanies(){
   const list = prospects.filter(p=>!p.siren && p.id && !/^(temp|local)-/.test(p.id) && !companyLookupTried.has(p.id) && findSirenInText((p.notes||'')+'\n'+(p.name||''))).slice(0,6);
   for(const p of list){
@@ -10435,12 +10489,24 @@ function commitRenameFiche(value, silent){
 }
 
 // Demande du client en quelques mots : « 40 ch. Vert Orangerie », « 36 ch. · 3 modèles »
+// Lignes de la demande d'un client : un modèle connu par ligne. Le site enregistre parfois le même
+// modèle plusieurs fois : on garde une ligne, avec la plus grande quantité demandée.
+function prospectDemandLines(p){
+  const byId = new Map();
+  (Array.isArray(p?.produits) ? p.produits : []).forEach(item=>{
+    const prod = resolveProspectProduct(item);
+    if(!prod) return;
+    const q = Math.max(1, parseInt(item.qty || p.qty || 1, 10) || 1);
+    byId.set(prod.id, Math.max(byId.get(prod.id) || 0, q));
+  });
+  return [...byId].map(([prodId, qty])=>({prodId, qty}));
+}
 function prospectDemandLabel(p){
-  const items = (p.produits||[]).map(i=>({prod: resolveProspectProduct(i), qty: +i.qty||0})).filter(x=>x.qty>0);
-  const total = items.reduce((s,x)=>s+x.qty,0) || (+p.qty||0);
+  const lines = prospectDemandLines(p);
+  const total = lines.reduce((s,x)=>s+x.qty,0) || (+p.qty||0);
   if(!total) return '';
-  if(items.length===1 && items[0].prod) return total+' ch. '+items[0].prod.name;
-  if(items.length>1) return total+' ch. · '+items.length+' modèles';
+  if(lines.length===1) return total+' ch. '+(PRODUCTS.find(x=>x.id===lines[0].prodId)?.name||'');
+  if(lines.length>1) return total+' ch. · '+lines.length+' modèles';
   return total+' chaises';
 }
 function renderFicheCall(p){
@@ -10459,6 +10525,18 @@ function populateFiche(id){
     const qb = document.getElementById('fiche-quote-btn');
     const pp = prospects.find(x=>x.id===id);
     if(qb && pp){ const dl = prospectDemandLabel(pp); qb.textContent = dl ? 'Devis '+dl : 'Faire un devis'; qb.title = dl ? 'Ouvre le devis déjà rempli avec la demande du client' : 'Nouveau devis pour ce client'; }
+    const xb = document.getElementById('fiche-express-btn');
+    if(xb && pp){
+      const lines = prospectDemandLines(pp);
+      const live = (devisList||[]).some(d=>d.type==='DEV' && d.prospectId===pp.id && !isArchivedDoc(d));
+      xb.hidden = !lines.length || !pp.email || live;
+      if(!xb.hidden){
+        const q = lines.reduce((s,l)=>s+l.qty,0);
+        xb.textContent = 'Devis express · '+q+' ch. '+(lines.length===1 ? (PRODUCTS.find(x=>x.id===lines[0].prodId)?.name||'') : '· '+lines.length+' modèles');
+        qb.textContent = 'Devis détaillé';
+        qb.className = 'btn btn-sm';
+      } else { qb.className = 'btn btn-primary btn-sm'; }
+    }
   }catch(e){}
   setupDictationButtons();
   const p = prospects.find(x=>x.id===id);
@@ -13042,14 +13120,10 @@ function prefillFromProspect(prospectId){
   if(p.tva_intra) set('dg-client-vat', p.tva_intra);
   set('dg-livraison', '');
   
-  // Pre-fill product lines from prospect
-  if(p.produits && p.produits.length > 0){
-    dgLignes = p.produits.map(item=>({
-      id: 'ligne-'+Date.now()+Math.random(),
-      prodId: resolveProspectProduct(item)?.id || '',
-      qty: item.qty||1,
-      remise: 0
-    }));
+  // Pre-fill product lines from prospect (doublons retirés)
+  const demand = prospectDemandLines(p);
+  if(demand.length){
+    dgLignes = demand.map(l=>({id: 'ligne-'+Date.now()+Math.random(), prodId: l.prodId, qty: l.qty, remise: 0}));
   }else{
     dgLignes = [{id:'ligne-'+Date.now(),prodId:'',qty:p.qty||1,remise:0}];
   }

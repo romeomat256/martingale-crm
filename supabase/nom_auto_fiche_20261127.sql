@@ -96,3 +96,6 @@ create trigger crm_prospect_name before insert or update of name, email, contact
 -- Reprise : les fiches déjà nommées par une adresse
 select set_config('crm.actor', 'Nom automatique', true);
 update public.prospects set name = name where public.crm_name_looks_auto(name);
+
+-- 08/12 : dictionnaire enrichi (fourchette, ducs, comte, assiette, terroir…), appliqué en base par remplacement
+-- de la fin de la liste dans crm_split_words. « lafourchettedesducs » donne « La Fourchette des Ducs ».
