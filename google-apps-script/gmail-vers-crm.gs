@@ -338,10 +338,17 @@ function envoyerDocuments() {
   const moi = Session.getEffectiveUser().getEmail();
   const reponse = appelEnvoi_({ action: 'claim', mailbox: moi });
   const bilan = { envoyes: 0, erreurs: 0 };
-  (reponse.items || []).forEach(function (m) {
+  const items = reponse.items || [];
+  const signature = items.length ? signatureGmail_() : '';
+  items.forEach(function (m) {
     try {
       const pdf = Utilities.newBlob(Utilities.base64Decode(m.pdf_base64), 'application/pdf', m.filename);
-      GmailApp.sendEmail(m.to, m.subject, m.body, { attachments: [pdf], htmlBody: texteEnHtml_(m.body) });
+      // Ta signature Gmail en bas du mail. Sans signature dans Gmail, celle du CRM.
+      const html = texteEnHtml_(m.body) + (signature
+        ? '<div><br></div><div dir="ltr" class="gmail_signature">' + signature + '</div>'
+        : (m.signature_text ? texteEnHtml_(m.signature_text) : ''));
+      const texte = m.body + (m.signature_text ? '\n\n' + m.signature_text : '');
+      GmailApp.sendEmail(m.to, m.subject, texte, { attachments: [pdf], htmlBody: html });
       appelEnvoi_({ action: 'done', id: m.id, ok: true });
       bilan.envoyes++;
     } catch (e) {
@@ -350,6 +357,35 @@ function envoyerDocuments() {
     }
   });
   return bilan;
+}
+
+// Signature de la boîte, lue dans les réglages Gmail (service avancé « Gmail API » à ajouter dans Services).
+// Gardée 6 heures en mémoire : une signature modifiée dans Gmail est reprise au plus tard 6 heures après.
+function signatureGmail_() {
+  const cache = CacheService.getScriptCache();
+  const gardee = cache.get('signature_gmail');
+  if (gardee !== null) return gardee;
+  let signature = '';
+  try {
+    const moi = Session.getEffectiveUser().getEmail().toLowerCase();
+    const adresses = Gmail.Users.Settings.SendAs.list('me').sendAs || [];
+    const choix = adresses.filter(function (a) { return String(a.sendAsEmail).toLowerCase() === moi; })[0]
+      || adresses.filter(function (a) { return a.isDefault; })[0];
+    signature = (choix && choix.signature) || '';
+  } catch (e) {
+    signature = '';
+  }
+  cache.put('signature_gmail', signature, 21600);
+  return signature;
+}
+
+/** Pour vérifier : affiche la signature Gmail que le script ajoutera. N'envoie rien. */
+function verifierSignature() {
+  CacheService.getScriptCache().remove('signature_gmail');
+  const s = signatureGmail_();
+  Logger.log(s
+    ? 'Signature Gmail trouvée : ' + s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+    : 'Aucune signature Gmail trouvée (ou service Gmail API absent) : le CRM mettra la sienne.');
 }
 
 // Le texte du CRM, mis en forme comme un mail écrit dans Gmail

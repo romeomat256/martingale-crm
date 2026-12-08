@@ -100,3 +100,6 @@ language sql stable security definer set search_path = pg_catalog, public as $$
 $$;
 revoke all on function public.crm_gmail_sender() from public, anon;
 grant execute on function public.crm_gmail_sender() to authenticated;
+
+-- 08/12 : signature. Le mail part avec la signature Gmail de la boîte ; celle du CRM sert de secours.
+alter table public.crm_outbox add column if not exists signature_text text check (signature_text is null or length(signature_text) <= 2000);

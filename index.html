@@ -5953,6 +5953,11 @@ function openSendDocument(id){
   document.getElementById('send-doc-overlay')?.remove();
   const def = defaultSendMessage(d);
   const en = d.docLocale==='US'||d.docLocale==='UK';
+  // Envoi par Gmail : la signature de ta boîte (logo, mise en forme) est collée par le script.
+  // Le texte s'arrête donc à la formule de politesse ; la signature du CRM ne sert que de secours.
+  const viaGmail = gmailSenderActive();
+  const crmSig = quoteMailSignature(en);
+  if(viaGmail && def.message.endsWith('\n'+crmSig)) def.message = def.message.slice(0, -crmSig.length-1).trimEnd();
   const ov = document.createElement('div');
   ov.id='send-doc-overlay';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:5100;display:flex;align-items:center;justify-content:center;padding:20px';
@@ -5963,6 +5968,7 @@ function openSendDocument(id){
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Objet</span><input id="sd-subject" type="text" value="${escapeHTML(def.subject)}"></label>
     <div class="sd-greet" role="group" aria-label="Formule d’appel">${sendGreetings(d).opts.map(o=>`<button type="button" class="ag-chip${o.t===sendGreetings(d).def?' is-on':''}" data-greet="${escapeHTML(o.t)}">${escapeHTML(o.t)}</button>`).join('')}</div>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Message</span><textarea id="sd-message" rows="9">${escapeHTML(def.message)}</textarea></label>
+    ${viaGmail?'<div style="font-size:11px;color:#888;margin-top:-6px">Ta signature Gmail est ajoutée en bas du mail.</div>':''}
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
       <button type="button" class="btn" id="sd-pdf">Télécharger le PDF</button>
       ${gmailSenderActive()
@@ -6020,7 +6026,7 @@ function openSendDocument(id){
     try{
       const pdf = await getPdf();
       btn.textContent = 'Envoi…';
-      const {data, error} = await sb.from('crm_outbox').insert({doc_num:d.num, prospect_id:d.prospectId||null, to_email:to, subject:val('sd-subject'), body:val('sd-message'), filename:sendPdfName(d), pdf_base64:pdf}).select('id').single();
+      const {data, error} = await sb.from('crm_outbox').insert({doc_num:d.num, prospect_id:d.prospectId||null, to_email:to, subject:val('sd-subject'), body:val('sd-message'), signature_text:crmSig, filename:sendPdfName(d), pdf_base64:pdf}).select('id').single();
       if(error) throw new Error(error.message);
       window.__outbox = window.__outbox || {}; window.__outbox[d.num] = {id:data.id, status:'pending', created_at:new Date().toISOString()};
       toast('Part de ta boîte Gmail dans la minute, PDF joint.');

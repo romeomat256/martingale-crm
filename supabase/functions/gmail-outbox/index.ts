@@ -3,7 +3,8 @@
 // Sécurité : même clé que messages-ingest (MESSAGES_INGEST_SECRET), en-tête x-crm-secret.
 // verify_jwt = false : le script Google n'a pas de jeton Supabase.
 //
-// POST { action: "claim", mailbox }          -> { ok, items: [{ id, to, subject, body, filename, pdf_base64 }] }
+// POST { action: "claim", mailbox }          -> { ok, items: [{ id, to, subject, body, filename, pdf_base64, signature_text }] }
+// Le script colle la signature Gmail de la boîte ; signature_text (celle du CRM) ne sert que si la boîte n'en a pas.
 // POST { action: "done", id, ok, error? }    -> { ok }
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -50,6 +51,7 @@ Deno.serve(async (req: Request) => {
     }
     const items = (data || []).map((r: Record<string, unknown>) => ({
       id: r.id, to: r.to_email, subject: r.subject, body: r.body, filename: r.filename, pdf_base64: r.pdf_base64,
+      signature_text: r.signature_text ?? "",
     }));
     return json(200, { ok: true, items });
   }
