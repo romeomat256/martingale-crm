@@ -4999,7 +4999,7 @@ function openDocGenerator(prospectId){
               <div id="dg-deposit-hint" style="font-size:12px;color:var(--gris-l);margin:-2px 0 0 26px"></div>
             </div>
             <label class="nd-f"><span>Geste commercial (% sur le total)</span>
-              <span class="nd-inline"><input type="number" id="dg-remise" value="0" min="0" max="100" oninput="updateDocCalc()" style="max-width:90px"> % <span id="dg-remise-montant" class="nd-minus"></span></span></label>
+              <span class="nd-inline"><input type="number" id="dg-remise" value="0" min="0" max="100" step="any" oninput="updateDocCalc()" style="max-width:90px"> % <span id="dg-remise-montant" class="nd-minus"></span></span></label>
           </fieldset>
         </div>
 
@@ -9215,9 +9215,12 @@ function prepareGeneratorFromOrder(c){
   set('dg-addr', c.billing_address || c.shipping_address || '');
   set('dg-livraison', c.shipping_address || '');
   set('dg-dept', c.delivery_dept || '');
+  // Remise globale : seulement l'écart entre les lignes (déjà remisées) et le vrai total HT de la commande.
+  // Shopify range aussi les remises de ligne dans « total des remises » : s'en servir les compterait deux fois.
   const sub = items.reduce((t,l)=>t + l.unitPriceHT*l.qty*(1-(l.lineDiscountPct||0)/100), 0);
-  const disc = +c.global_discount_amount_ht || 0;
-  set('dg-remise', (sub>0 && disc>0) ? Math.round(disc/sub*10000)/100 : 0);
+  const target = (+c.total_ht > 0) ? (+c.total_ht - (+c.shipping_ht || 0)) : (+c.subtotal_ht || sub);
+  const disc = sub - target;
+  set('dg-remise', (sub>0 && disc>0.005) ? Math.round(disc/sub*1e6)/1e4 : 0);
   const ship = +c.shipping_ht || 0;
   const free = document.getElementById('dg-livofferte');
   if(ship<=0 && free) free.checked = true; else set('dg-ship-manual', String(ship).replace('.',','));
