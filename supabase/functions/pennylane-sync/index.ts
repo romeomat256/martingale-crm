@@ -134,7 +134,12 @@ Deno.serve(async (req: Request) => {
 
       // 3. Facture (une ligne de synthèse, montants identiques au PDF)
       const foreign = snap.docCurrency && snap.docCurrency !== "EUR" && Number(snap.ttcCurrency) > 0;
-      const vatRate = Number(snap.vatRate) > 0 ? VAT_FR : (snap.vatRegime === "eu-b2b" ? VAT_EU : VAT_EXPORT);
+      // Particulier de l'UE au taux de son pays (guichet OSS) : code Pennylane du pays, ex. BE_210 (à confirmer à la 1re facture)
+      const rateNum = Number(snap.vatRate) || 0;
+      const ossCountry = String(snap.country || "").toUpperCase();
+      const vatRate = rateNum > 0
+        ? (Math.abs(rateNum - 0.2) < 1e-6 || !/^(BE|DE|ES|NL)$/.test(ossCountry) ? VAT_FR : `${ossCountry}_${Math.round(rateNum * 1000)}`)
+        : (snap.vatRegime === "eu-b2b" ? VAT_EU : VAT_EXPORT);
       const curTTC = foreign ? money(snap.ttcCurrency) : money(snap.ttc);
       const curHT = foreign ? money(snap.ttcCurrency) : money(snap.ht);
       const curTax = foreign ? "0.00" : money(snap.tva);

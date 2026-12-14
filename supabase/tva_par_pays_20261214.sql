@@ -1,0 +1,6 @@
+-- 14/12 : TVA et mentions par pays (fiche « TVA et mentions par pays », Roméo).
+-- Factures à un particulier de l'UE au taux de son pays (guichet OSS) : 19 % (Allemagne) ou 21 % (Belgique,
+-- Espagne, Pays-Bas). issue_crm_invoice n'acceptait que 0 % et 20 %. Appliqué en base par remplacement :
+--   avant : or v_rate is null or v_rate not in (0,0.2)
+--   après : or v_rate is null or not (v_rate in (0,0.2) or (v_rate in (0.19,0.21) and coalesce(p_document->>'vatRegime','') = 'eu-b2c'))
+-- Le pays, le type de client et l'Incoterm sont gardés dans doc_meta (country, clientKind, incoterm).

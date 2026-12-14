@@ -763,10 +763,18 @@ button.ag-client:hover{text-decoration:underline}
 .bill-kicker{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--gris-l)}
 .bill-sub{font-size:13px;color:var(--gris-l);overflow-wrap:anywhere}
 .bill-x{border:0;background:none;font-size:26px;line-height:1;color:var(--gris-l);cursor:pointer;padding:0 4px}
+.nd-formalites b{display:block;margin-bottom:4px}
+.nd-formalites ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.nd-formalites li.warn{color:#B26A00;font-weight:600}
+.nd-export-set{margin-top:8px}
+.nd-export-set summary{font-size:12px;font-weight:700;color:var(--vert);cursor:pointer;margin-bottom:6px}
+.bill-formalites ul{margin:4px 0 0;padding-left:18px}
+.bill-formalites li.warn{color:#B26A00;font-weight:600}
 .bill-context{font-size:13px;line-height:1.5;color:var(--gris-f);background:var(--vert-pale);border-radius:8px;padding:10px 12px}
 .bill-types{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--vert-pale);border-radius:9px;padding:4px}
 .bill-type{border:0;background:none;border-radius:7px;padding:9px 8px;font-size:14px;font-weight:700;color:var(--gris-f);cursor:pointer}
 .bill-type.on{background:#fff;color:var(--vert);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.bill-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bill-f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:var(--gris-f)}
 .bill-f[hidden],.bill-types[hidden]{display:none}
 .bill-f input,.bill-f select,.bill-f textarea{font:inherit;font-size:14px;font-weight:400;color:var(--noir);border:1px solid var(--border);border-radius:8px;padding:9px 10px;background:#fff;width:100%;box-sizing:border-box}
@@ -1803,15 +1811,54 @@ const VAT_RATE_EXEMPT = 0;
 const VAT_REGIME_FRANCE = 'france';
 const VAT_REGIME_EU_B2B = 'eu-b2b';
 const VAT_REGIME_EXPORT = 'export';
+const VAT_REGIME_EU_B2C = 'eu-b2c';   // particulier de l'UE (ou pro sans n° de TVA) : TVA due
 const VAT_REGIME_LABELS = {
   [VAT_REGIME_FRANCE]: 'Autre / TVA française',
   [VAT_REGIME_EU_B2B]: 'Union européenne - Professionnel',
+  [VAT_REGIME_EU_B2C]: 'Union européenne - Particulier',
   [VAT_REGIME_EXPORT]: 'Hors Union européenne'
 };
 const VAT_LEGAL_MENTIONS = {
-  [VAT_REGIME_EU_B2B]: 'Exonération TVA, art. 262 ter-I du code général des impôts',
-  [VAT_REGIME_EXPORT]: 'Exonération TVA export hors Union européenne, art. 262-I-1° du code général des impôts'
+  [VAT_REGIME_EU_B2B]: 'Exonération de TVA, article 262 ter I du CGI',
+  [VAT_REGIME_EXPORT]: 'Exonération de TVA, article 262 I du CGI'
 };
+// Pays de livraison et formalités (fiche « TVA et mentions par pays », 14/12/2026).
+// tr : mention traduite, écrite sous la mention française. rate : TVA du pays pour un particulier (guichet OSS).
+const DOC_COUNTRIES = {
+  FR: {code:'FR', label:'France', en:'France', zone:'fr', rate:0.20},
+  BE: {code:'BE', label:'Belgique', en:'Belgium', zone:'eu', rate:0.21, vatName:'belge', tr:[['néerlandais','Vrijgestelde intracommunautaire levering, art. 138 Richtlijn 2006/112/EG']]},
+  DE: {code:'DE', label:'Allemagne', en:'Germany', zone:'eu', rate:0.19, vatName:'allemande', tr:[['allemand','Steuerfreie innergemeinschaftliche Lieferung, Art. 138 MwStSystRL 2006/112/EG']]},
+  ES: {code:'ES', label:'Espagne', en:'Spain', zone:'eu', rate:0.21, vatName:'espagnole', tr:[['espagnol','Entrega intracomunitaria exenta de IVA, art. 138 Directiva 2006/112/CE']]},
+  NL: {code:'NL', label:'Pays-Bas', en:'Netherlands', zone:'eu', rate:0.21, vatName:'néerlandaise', tr:[['néerlandais','Vrijgestelde intracommunautaire levering, art. 138 Richtlijn 2006/112/EG']]},
+  UK: {code:'UK', label:'Royaume-Uni', en:'United Kingdom', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']],
+       arrival:['TVA britannique de 20 % à l’import, plus d’éventuels droits de douane selon le code SH (chaises d’Indonésie : pas d’exonération UE-Royaume-Uni).','UK import VAT of 20%, plus any customs duties depending on the HS code.']},
+  CH: {code:'CH', label:'Suisse', en:'Switzerland', zone:'export', tr:[['allemand','Steuerfreie Ausfuhrlieferung, Art. 262 I CGI (Frankreich)']],
+       arrival:['TVA suisse de 8,1 % à l’import. Pas de droits de douane sur les produits industriels.','Swiss import VAT of 8.1%. No customs duties on industrial goods.']},
+  US: {code:'US', label:'États-Unis', en:'United States', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']]}
+};
+const DOC_ORIGIN = ['Indonésie','Indonesia'];
+// Réglages d'export, propres à Martingale (à valider avec le comptable) : guichet OSS, EORI, codes SH.
+function exportSettings(){
+  let v = {}; try{ v = JSON.parse(localStorage.getItem('mp_export_settings')||'{}') || {}; }catch(e){}
+  return {oss: v.oss !== false, eori: String(v.eori||'').trim().toUpperCase(), hsChair: String(v.hsChair ?? '9401.53').trim(), hsTable: String(v.hsTable||'').trim()};
+}
+function saveExportSettings(patch){
+  const v = {...exportSettings(), ...patch};
+  try{ localStorage.setItem('mp_export_settings', JSON.stringify(v)); }catch(e){}
+  return v;
+}
+// Pays d'un ancien document sans pays enregistré : France, sinon le préfixe du n° de TVA, sinon la langue du devis.
+function inferDocCountry(rec){
+  rec = rec || {};
+  if(rec.country && DOC_COUNTRIES[rec.country]) return rec.country;
+  const regime = rec.vatRegime || rec.vat_regime || VAT_REGIME_FRANCE;
+  const intl = rec.isInternational ?? rec.is_international;
+  if(!intl || regime === VAT_REGIME_FRANCE) return 'FR';
+  const pre = String(rec.customerVatNumber || rec.customer_vat_number || '').trim().slice(0,2).toUpperCase();
+  if(['BE','DE','ES','NL'].includes(pre)) return pre;
+  if(regime === VAT_REGIME_EXPORT){ const l = rec.docLocale || rec.doc_meta?.docLocale; return l==='US' ? 'US' : l==='UK' ? 'UK' : ''; }
+  return '';
+}
 
 // CSS commun des documents imprimés (devis / factures)
 const DOC_PRINT_CSS = `*{box-sizing:border-box;margin:0;padding:0}
@@ -2016,16 +2063,19 @@ function selectDocLocale(code){
   // US et UK sont hors UE : export exonéré de TVA par défaut
   const intl = document.getElementById('dg-international');
   const regime = document.getElementById('dg-vat-regime');
+  const ctry = document.getElementById('dg-country');
   if(locale.currency !== 'EUR'){
     if(intl && !intl.checked){ intl.checked = true; intl.dataset.autoExport = '1'; }
     if(regime) regime.value = VAT_REGIME_EXPORT;
-    syncVatControlVisibility('dg');
+    if(ctry && DOC_COUNTRIES[ctry.value]?.zone !== 'export'){ ctry.value = locale.code; ctry.dataset.autoExport = '1'; }
+    if(ctry) syncDocCountryControls('dg'); else syncVatControlVisibility('dg');
     refreshDocFxField(false);
-  } else if(intl?.dataset.autoExport){
+  } else if(intl?.dataset.autoExport || ctry?.dataset.autoExport){
     // Retour en FR : on annule l'export activé automatiquement
-    intl.checked = false; intl.dataset.autoExport = '';
+    if(intl){ intl.checked = false; intl.dataset.autoExport = ''; }
     if(regime) regime.value = VAT_REGIME_FRANCE;
-    syncVatControlVisibility('dg');
+    if(ctry?.dataset.autoExport){ ctry.value = 'FR'; ctry.dataset.autoExport = ''; }
+    if(ctry) syncDocCountryControls('dg'); else syncVatControlVisibility('dg');
   }
   updateDocCalc();
 }
@@ -4330,7 +4380,7 @@ async function getNextDocNum(type){
 
 function normalizeVatRegime(isInternational, vatRegime){
   if(!isInternational) return VAT_REGIME_FRANCE;
-  return [VAT_REGIME_FRANCE, VAT_REGIME_EU_B2B, VAT_REGIME_EXPORT].includes(vatRegime)
+  return [VAT_REGIME_FRANCE, VAT_REGIME_EU_B2B, VAT_REGIME_EU_B2C, VAT_REGIME_EXPORT].includes(vatRegime)
     ? vatRegime
     : VAT_REGIME_FRANCE;
 }
@@ -4354,7 +4404,24 @@ function getVatConfig(isInternational, vatRegime, customerVatNumber, storedRate,
   };
 }
 
+// TVA d'un pays et d'un type de client (règles de la fiche par pays)
+function docCountryVat(country, kind, vatNumber){
+  const c = DOC_COUNTRIES[country];
+  const num = String(vatNumber||'').trim();
+  let v;
+  if(!c || c.zone === 'fr') v = getVatConfig(false, VAT_REGIME_FRANCE, '', VAT_RATE_FRANCE);
+  else if(c.zone === 'export') v = getVatConfig(true, VAT_REGIME_EXPORT, num, 0);
+  else if(kind !== 'part' && num) v = getVatConfig(true, VAT_REGIME_EU_B2B, num, 0);
+  else v = getVatConfig(true, VAT_REGIME_EU_B2C, '', exportSettings().oss ? c.rate : VAT_RATE_FRANCE);
+  return v;
+}
 function getVatSettingsFromControls(prefix){
+  const countryEl = document.getElementById(prefix+'-country');
+  if(countryEl && countryEl.value){
+    const kind = document.getElementById(prefix+'-client-kind')?.value || 'pro';
+    const v = docCountryVat(countryEl.value, kind, document.getElementById(prefix+'-vat-number')?.value || '');
+    return {...v, country: countryEl.value, clientKind: kind, incoterm: document.getElementById(prefix+'-incoterm')?.value || 'DAP'};
+  }
   const checked = document.getElementById(prefix+'-international')?.checked || false;
   const regime = document.getElementById(prefix+'-vat-regime')?.value || VAT_REGIME_FRANCE;
   const vatNumber = document.getElementById(prefix+'-vat-number')?.value || '';
@@ -4363,23 +4430,32 @@ function getVatSettingsFromControls(prefix){
 
 function getVatSettingsFromStored(record){
   record = record || {};
-  return getVatConfig(
+  const v = getVatConfig(
     record.isInternational ?? record.is_international ?? false,
     record.vatRegime || record.vat_regime || VAT_REGIME_FRANCE,
     record.customerVatNumber || record.customer_vat_number || '',
     record.vatRate ?? record.vat_rate,
     record.vatLegalMention || record.vat_legal_mention || ''
   );
+  const meta = record.doc_meta || {};
+  v.country = record.country || meta.country || inferDocCountry(record);
+  v.clientKind = record.clientKind || meta.clientKind || (v.vatRegime === VAT_REGIME_EU_B2C ? 'part' : 'pro');
+  v.incoterm = record.incoterm || meta.incoterm || 'DAP';
+  return v;
 }
 
 function getVatStorageFields(settings){
-  return {
+  const out = {
     isInternational: settings.isInternational,
     vatRegime: settings.vatRegime,
     vatRate: settings.vatRate,
     customerVatNumber: settings.customerVatNumber,
     vatLegalMention: settings.vatLegalMention
   };
+  if(settings.country) out.country = settings.country;
+  if(settings.clientKind) out.clientKind = settings.clientKind;
+  if(settings.vatRegime === VAT_REGIME_EXPORT && settings.incoterm) out.incoterm = settings.incoterm;
+  return out;
 }
 
 function getVatSupabaseFields(settings){
@@ -4400,6 +4476,7 @@ function validateVatSettings(settings){
 }
 
 function syncVatControlVisibility(prefix){
+  if(document.getElementById(prefix+'-country')) return syncDocCountryControls(prefix);
   const settings = getVatSettingsFromControls(prefix);
   const regimeBox = document.getElementById(prefix+'-vat-regime-box');
   const numberBox = document.getElementById(prefix+'-vat-number-box');
@@ -4421,12 +4498,87 @@ function applyVatSettingsToControls(prefix, settings){
   if(intl) intl.checked = !!settings.isInternational;
   if(regime) regime.value = settings.vatRegime || VAT_REGIME_FRANCE;
   if(number) number.value = settings.customerVatNumber || '';
-  syncVatControlVisibility(prefix);
+  const country = document.getElementById(prefix+'-country');
+  if(country){
+    country.value = settings.country ?? inferDocCountry(settings);
+    const kind = document.getElementById(prefix+'-client-kind'); if(kind) kind.value = settings.clientKind || (settings.vatRegime===VAT_REGIME_EU_B2C ? 'part' : 'pro');
+    const inc = document.getElementById(prefix+'-incoterm'); if(inc) inc.value = settings.incoterm || 'DAP';
+    syncDocCountryControls(prefix);
+  } else syncVatControlVisibility(prefix);
 }
 
 function onDocVatChange(){
+  if(document.getElementById('dg-country')) return onDocCountryChange('dg');
   syncVatControlVisibility('dg');
   updateDocCalc();
+}
+
+// ── Pays de livraison : un choix, et les formalités suivent (TVA, mentions, export)
+function syncDocCountryControls(prefix){
+  const g = id => document.getElementById(prefix+'-'+id);
+  const v = getVatSettingsFromControls(prefix);
+  const c = DOC_COUNTRIES[g('country')?.value];
+  // Les anciens contrôles suivent : le reste du CRM les lit encore
+  if(g('international')) g('international').checked = !!v.isInternational;
+  if(g('vat-regime')) g('vat-regime').value = v.vatRegime;
+  const show = (id, on) => { const e = g(id); if(e) e.style.display = on ? '' : 'none'; };
+  show('vat-number-box', c?.zone === 'eu' && g('client-kind')?.value !== 'part');
+  show('incoterm-box', c?.zone === 'export');
+  const box = g('formalites');
+  if(box){
+    const items = docFormalities(v, {siren: (document.getElementById(prefix==='dg'?'dg-client-siren':'bill-siren')?.value||'').trim(), isInvoice: (document.getElementById('dg-type')?.value||'DEV') !== 'DEV'});
+    box.innerHTML = items.length ? '<b>'+escapeHTML(c ? 'Formalités · '+c.label : 'Choisis le pays de livraison')+'</b><ul>'+items.map(i=>'<li'+(i.warn?' class="warn"':'')+'>'+escapeHTML(i.t)+'</li>').join('')+'</ul>' : '';
+    box.style.display = items.length ? 'block' : 'none';
+  }
+  return v;
+}
+function onDocCountryChange(prefix){
+  syncDocCountryControls(prefix);
+  if(prefix === 'dg'){ try{ updateDocCalc(); }catch(e){} }
+}
+function onExportSetting(input){
+  const k = input.dataset.k;
+  saveExportSettings({[k]: input.type === 'checkbox' ? input.checked : input.value});
+  onDocCountryChange('dg');
+}
+// Ce que le document doit porter, et ce qu'il faut garder ou déclarer, selon le pays et le client
+function docFormalities(v, opts){
+  opts = opts || {};
+  const c = DOC_COUNTRIES[v.country];
+  if(!c) return v.isInternational ? [{t:'Pays de livraison à choisir : les mentions en dépendent.', warn:true}] : [];
+  const pct = r => String(Math.round(r*1000)/10).replace('.',',')+' %';
+  const es = exportSettings();
+  const out = [];
+  if(c.zone === 'fr'){
+    out.push({t:'TVA 20 %, pour tout le monde, pros compris.'});
+    if(v.clientKind === 'part') out.push({t:'Particulier : la garantie légale de conformité figure sur la facture.'});
+    else out.push({t:'Pro : SIREN du client obligatoire sur la facture (depuis le 1er septembre 2026).', warn: opts.isInvoice && !opts.siren});
+    return out;
+  }
+  if(c.zone === 'eu'){
+    if(v.vatRegime === VAT_REGIME_EU_B2B){
+      out.push({t:'TVA 0 % : le montant HT est le montant à payer.'});
+      out.push({t:'Mention « '+VAT_LEGAL_MENTIONS[VAT_REGIME_EU_B2B]+' »'+(c.tr||[]).map(([l,t])=>', puis en '+l+' : « '+t+' »').join('')+'.'});
+      out.push({t:'Ton n° de TVA ('+SELLER_VAT_NUMBER+') et celui du client figurent sur le document.'});
+      out.push({t:'Vérifie le n° du client sur VIES avant le devis et garde la preuve.'});
+      out.push({t:'Garde la preuve que la marchandise a quitté la France : lettre de voiture ou bon de livraison signé.'});
+      out.push({t:'Déclare la vente dans l’état récapitulatif mensuel des ventes UE, sinon l’exonération tombe.'});
+    } else {
+      out.push({t: es.oss ? 'TVA '+c.vatName+' de '+pct(c.rate)+' (guichet unique OSS).' : 'TVA française de 20 % (pas d’inscription OSS dans les réglages).'});
+      if(v.clientKind !== 'part') out.push({t:'Pro sans n° de TVA valide : il paie la TVA. Avec son n°, il est facturé HT.', warn:true});
+      else out.push({t:'Particulier : prix HT, taux, TVA et TTC sur le document, garantie légale de conformité sur la facture.'});
+    }
+    return out;
+  }
+  // Export : Royaume-Uni, Suisse, États-Unis
+  out.push({t:'Export : TVA 0 %, pour les particuliers comme pour les pros.'});
+  out.push({t:'Mention « '+VAT_LEGAL_MENTIONS[VAT_REGIME_EXPORT]+' »'+(c.tr||[]).map(([l,t])=>', puis en '+l+' : « '+t+' »').join('')+'.'});
+  out.push(es.eori ? {t:'EORI '+es.eori+' sur le document.'} : {t:'Numéro EORI de Martingale à renseigner dans les réglages ci-dessous.', warn:true});
+  out.push(es.hsChair ? {t:'Code SH '+es.hsChair+' et origine Indonésie sur chaque chaise.'+(es.hsTable?'':' Code SH des tables à renseigner.')} : {t:'Code SH des chaises à renseigner.', warn:true});
+  out.push({t:'Incoterm '+(v.incoterm||'DAP')+(v.incoterm==='DDP' ? ' : Martingale paie la TVA et les droits à l’arrivée.' : ' : le client paie la TVA et les droits à l’arrivée.')});
+  if(c.arrival) out.push({t:'À l’arrivée : '+c.arrival[0]});
+  out.push({t:'Garde le document douanier d’export : il prouve l’exonération.'});
+  return out;
 }
 
 function findStoredDevisByNumber(num){
@@ -4687,7 +4839,7 @@ function getDocDetailSupabaseFields(doc){
 }
 
 // Champs du devis sans colonne dédiée : devise, taux, droits US, disponibilité
-const DOC_META_KEYS = ['payeManuelAt','docLocale','docCurrency','fxRate','ttcCurrency','htCurrency','usDutyRate','usDuties','usClearance','usSalesTaxRate','usSalesTax','usDutiesIncluded','availability','depositPct'];
+const DOC_META_KEYS = ['country','clientKind','incoterm','payeManuelAt','docLocale','docCurrency','fxRate','ttcCurrency','htCurrency','usDutyRate','usDuties','usClearance','usSalesTaxRate','usSalesTax','usDutiesIncluded','availability','depositPct'];
 // Acompte prévu par un devis : celui choisi à la création, 50 % pour les anciens devis (CGV, art. 3.2).
 // Règle de Roméo : acompte 50 % seulement au-delà de 40 chaises avec plusieurs produits. Sinon paiement intégral.
 const DEPOSIT_MIN_CHAIRS = 40;
@@ -4945,19 +5097,41 @@ function openDocGenerator(prospectId){
             <label class="nd-f nd-span2"><span>Adresse de livraison, si différente</span><input type="text" id="dg-livraison" placeholder="27 rue du Faubourg du Temple, 75010 Paris"></label>
           </div>
           <div class="nd-sub">
-            <label class="nd-check"><input type="checkbox" id="dg-international" onchange="onDocVatChange()">Livraison hors France</label>
-            <div id="dg-vat-regime-box" style="display:none" class="nd-grid2">
-              <label class="nd-f"><span>Type de vente</span>
-                <select id="dg-vat-regime" onchange="onDocVatChange()">
-                  <option value="france">Autre / TVA française</option>
-                  <option value="eu-b2b">Union européenne, professionnel</option>
-                  <option value="export">Hors Union européenne</option>
+            <div class="nd-grid2">
+              <label class="nd-f"><span>Pays de livraison</span>
+                <select id="dg-country" onchange="onDocCountryChange('dg')">
+                  ${Object.values(DOC_COUNTRIES).map(c=>`<option value="${c.code}">${c.label}</option>`).join('')}
+                  <option value="">Autre pays (TVA à vérifier)</option>
+                </select></label>
+              <label class="nd-f"><span>Client</span>
+                <select id="dg-client-kind" onchange="onDocCountryChange('dg')">
+                  <option value="pro">Professionnel</option>
+                  <option value="part">Particulier</option>
                 </select></label>
               <label id="dg-vat-number-box" style="display:none" class="nd-f"><span>N° TVA intracommunautaire</span>
                 <input type="text" id="dg-vat-number" placeholder="BE0123456789" oninput="onDocVatChange()" onchange="checkVatNumber(this.value)" style="text-transform:uppercase"></label>
+              <label id="dg-incoterm-box" style="display:none" class="nd-f"><span>Incoterm</span>
+                <select id="dg-incoterm" onchange="onDocCountryChange('dg')">
+                  <option value="DAP">DAP · le client paie TVA et droits à l’arrivée</option>
+                  <option value="DDP">DDP · Martingale paie TVA et droits</option>
+                </select></label>
+            </div>
+            <div style="display:none" aria-hidden="true">
+              <input type="checkbox" id="dg-international" tabindex="-1">
+              <select id="dg-vat-regime" tabindex="-1"><option value="france">France</option><option value="eu-b2b">UE pro</option><option value="eu-b2c">UE particulier</option><option value="export">Export</option></select>
             </div>
             <div id="dg-vies-result" style="display:none" class="nd-note"></div>
-            <div id="dg-vat-mention" style="display:none" class="nd-ok"></div>
+            <div id="dg-formalites" style="display:none" class="nd-ok nd-formalites"></div>
+            <details class="nd-export-set">
+              <summary>Réglages TVA et export</summary>
+              <label class="nd-check"><input type="checkbox" data-k="oss" ${exportSettings().oss?'checked':''} onchange="onExportSetting(this)">Inscrit au guichet unique OSS (particuliers de l’UE : TVA de leur pays)</label>
+              <div class="nd-grid2">
+                <label class="nd-f"><span>N° EORI de Martingale</span><input type="text" data-k="eori" value="${escapeHTML(exportSettings().eori)}" placeholder="FR92818072800018" oninput="onExportSetting(this)" style="text-transform:uppercase"></label>
+                <label class="nd-f"><span>Code SH des chaises</span><input type="text" data-k="hsChair" value="${escapeHTML(exportSettings().hsChair)}" placeholder="9401.53" oninput="onExportSetting(this)"></label>
+                <label class="nd-f"><span>Code SH des tables</span><input type="text" data-k="hsTable" value="${escapeHTML(exportSettings().hsTable)}" placeholder="À valider" oninput="onExportSetting(this)"></label>
+              </div>
+              <span class="nd-lab">À valider avec le comptable. Gardés sur cet ordinateur.</span>
+            </details>
           </div>
         </fieldset>
 
@@ -5613,7 +5787,7 @@ async function openInvoiceFromQuote(quoteId, type, {fromDraft=false}={}){
   renderLignesProduits();
   // Verrouillage : la facture reprend le devis à l'identique
   const modal = document.getElementById('doc-generator-overlay');
-  modal.querySelectorAll('#dg-lignes select, #dg-lignes input, #dg-lignes button, #dg-remise, #dg-ship-manual, #dg-livofferte, #dg-rdv, #dg-dept, #dg-international, #dg-vat-regime, #dg-vat-number, #dg-prospect-sel, #dg-prospect-search')
+  modal.querySelectorAll('#dg-lignes select, #dg-lignes input, #dg-lignes button, #dg-remise, #dg-ship-manual, #dg-livofferte, #dg-rdv, #dg-dept, #dg-international, #dg-vat-regime, #dg-vat-number, #dg-country, #dg-client-kind, #dg-incoterm, #dg-prospect-sel, #dg-prospect-search')
     .forEach(e=>{ e.disabled = true; e.style.opacity = '.6'; });
   modal.querySelectorAll('button[onclick^="ajouterLigneProduit"]').forEach(b=>b.style.display='none');
   const lb = document.getElementById('dg-locale-box'); if(lb) lb.style.display='none';
@@ -6537,6 +6711,11 @@ function buildDocHtml(ctx){
   if(rc.purchaseOrder) toLines.push(`<span class="to-b">${L('Bon de commande','Purchase order')} ${esc(rc.purchaseOrder)}</span>`);
   if(rc.livraison && !sameDocText(rc.livraison, rc.addr)) toLines.push(`<span class="to-b">${L('Livraison : ','Ship to: ')}${esc(rc.livraison)}</span>`);
 
+  // Pays de livraison et réglages d'export
+  const ctry = DOC_COUNTRIES[vat.country] || null;
+  const isExport = vat.vatRegime === VAT_REGIME_EXPORT;
+  const xs = exportSettings();
+  const isPart = vat.clientKind === 'part';
   // Lignes produits
   const rows = lines.map(l=>{
     const p = l.prod;
@@ -6555,13 +6734,17 @@ function buildDocHtml(ctx){
       ? `<div class="pu"><span class="strike">${money(l.unitBrut)}</span><span class="net">${money(l.prixNet)}</span></div>`
       : `<span class="r" style="white-space:nowrap">${money(l.unitBrut)}</span>`;
     const photo = p.img ? `<img class="ph" src="${p.img}" alt="${esc(p.name)}" style="width:${ph[0]}px;height:${ph[1]}px">` : `<div class="ph" style="width:${ph[0]}px;height:${ph[1]}px"></div>`;
-    return `<div class="grid row" style="grid-template-columns:${cols}">${photo}<div class="desc"><span class="pname serif">${esc(name)}</span>${descHtml}</div><span class="c qty">${l.qty}</span>${price}<span class="r ltot">${money(l.total)}</span></div>`;
+    // Export : code douanier (SH) et pays d'origine sur chaque ligne
+    const hs = isExport ? (isChair ? xs.hsChair : (cat === 'table' || cat === 'plateau' || cat === 'pietement' ? xs.hsTable : '')) : '';
+    const customs = isExport ? `<span class="muted">${[hs ? L('Code SH ','HS code ')+esc(hs) : '', L('Origine : ','Origin: ')+L(DOC_ORIGIN[0], DOC_ORIGIN[1])].filter(Boolean).join(' · ')}</span>` : '';
+    return `<div class="grid row" style="grid-template-columns:${cols}">${photo}<div class="desc"><span class="pname serif">${esc(name)}</span>${descHtml}${customs}</div><span class="c qty">${l.qty}</span>${price}<span class="r ltot">${money(l.total)}</span></div>`;
   }).join('');
 
   // Totaux (une seule colonne)
   const tr = (label, value, cls='') => `<div class="tr ${cls}"><span>${label}</span><span>${value}</span></div>`;
   const ht = L(' HT',' (excl. tax)');
-  const vatLabel = vat.isVatExempt ? L('TVA exonérée','VAT exempt') : L('TVA 20 %','VAT 20%');
+  const ratePct = Math.round((+vat.vatRate||0)*1000)/10;
+  const vatLabel = vat.isVatExempt ? L('TVA exonérée','VAT exempt') : L('TVA '+String(ratePct).replace('.',',')+' %','VAT '+ratePct+'%');
   const totals = [];
   totals.push(tr(L('Sous-total HT','Subtotal (excl. tax)'), money(A.sousTotal)));
   if(A.remiseMontant > 0) totals.push(tr(L('Geste commercial','Special discount'), '− '+money(A.remiseMontant), 'g'));
@@ -6602,14 +6785,24 @@ function buildDocHtml(ctx){
     ? `<div class="tot tot-dep">${tr(L('Solde avant livraison'+ttcWord, 'Balance before delivery'), money(depSolde))}</div>`
     : '';
   // Mentions de TVA
+  // La mention française d'abord (règles françaises), puis sa traduction dans la langue du pays
+  const trNote = (ctry?.tr||[]).filter(([l])=>!(en && l==='anglais')).map(([,t])=>'<br><i>'+esc(t)+'.</i>').join('');
   let vatNote = '';
   if(vat.isVatExempt && vat.vatRegime === VAT_REGIME_EXPORT){
-    vatNote = L('Exonération de TVA, export hors Union européenne (art. 262-I-1° du CGI).','VAT exempt: export outside the European Union, Article 262-I-1° of the French General Tax Code (CGI).');
+    vatNote = L(esc(VAT_LEGAL_MENTIONS[VAT_REGIME_EXPORT])+'.','VAT exempt export, article 262 I of the French Tax Code (CGI).')+trNote
+      + (xs.eori ? '<br>EORI '+esc(xs.eori) : '')
+      + '<br>'+L('Incoterm ','Incoterm ')+esc(vat.incoterm||'DAP')+(vat.incoterm==='DDP' ? L(' : droits et taxes d’import payés par le vendeur.',': import duties and taxes paid by the seller.') : L(' : droits et taxes d’import à la charge de l’acheteur.',': import duties and taxes payable by the buyer.'));
   } else if(vat.isVatExempt && vat.vatRegime === VAT_REGIME_EU_B2B){
-    vatNote = L('Exonération de TVA, livraison intracommunautaire (art. 262 ter-I du CGI). TVA vendeur ','VAT exempt: intra-EU supply of goods, Article 262 ter-I of the French General Tax Code (CGI). Seller VAT ')+INVOICE_SELLER.vat+L(' · TVA client ',' · Customer VAT ')+esc(vat.customerVatNumber)+'.';
+    vatNote = L(esc(VAT_LEGAL_MENTIONS[VAT_REGIME_EU_B2B])+', livraison intracommunautaire.','VAT exempt: intra-EU supply of goods, article 262 ter I of the French Tax Code (CGI).')+trNote
+      +'<br>'+L('TVA vendeur ','Seller VAT ')+INVOICE_SELLER.vat+L(' · TVA client ',' · Customer VAT ')+esc(vat.customerVatNumber)+'.';
   } else if(vat.isVatExempt && vat.vatLegalMention){
     vatNote = esc(vat.vatLegalMention)+'.';
+  } else if(vat.vatRegime === VAT_REGIME_EU_B2C && ctry){
+    vatNote = L('TVA '+esc(ctry.vatName||'')+' de '+String(ratePct).replace('.',',')+' %, pays de livraison '+esc(ctry.label)+'.', ctry.en+' VAT at '+ratePct+'%, country of delivery.');
   }
+  // Particulier : garantie légale de conformité
+  const warrantyNote = isPart ? L('Garantie légale de conformité de 2 ans à compter de la livraison (art. L. 217-3 et suivants du Code de la consommation).','Statutory warranty of conformity: 2 years from delivery (French Consumer Code, art. L. 217-3 et seq.).') : '';
+  if(warrantyNote) vatNote = vatNote ? vatNote+'<br>'+warrantyNote : warrantyNote;
   const late = L('Retard : taux BCE + 10 points, exigible dès le lendemain de l’échéance, et indemnité forfaitaire de 40 € (art. L. 441-10 et D. 441-5 C. com.).','Late payment: ECB rate + 10 points from the day after the due date, plus a €40 fixed recovery fee (French Commercial Code, Art. L. 441-10 and D. 441-5).');
 
   // Conditions du devis / mentions des factures
@@ -6633,7 +6826,7 @@ function buildDocHtml(ctx){
         parts.push('Prices exclude import duties, customs fees and import VAT, payable by the buyer.');
       }
     } else if(vat.vatRegime === VAT_REGIME_EXPORT){
-      parts.push('Prix hors droits de douane et taxes d’importation, à la charge de l’acheteur.');
+      parts.push(vat.incoterm === 'DDP' ? 'Livraison droits acquittés (DDP) : droits et taxes d’import compris.' : 'Prix hors droits de douane et taxes d’importation, à la charge de l’acheteur.'+(ctry?.arrival ? ' À l’arrivée : '+ctry.arrival[0] : ''));
     }
     condHtml = `<div class="cond">${parts.join(' ')}${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}<br>${late} ${L('La signature vaut acceptation des CGV en page 2.','Signing implies acceptance of the Terms on page 2.')}</div>`;
   } else {
@@ -9273,6 +9466,12 @@ function renderBillingShell(q, reason){
         <button type="button" class="bill-type" data-t="FDF" onclick="billingPrepare('FDF')">Facture</button>
         <button type="button" class="bill-type" data-t="FAC" onclick="billingPrepare('FAC')">Acompte</button>
       </div>
+      <div class="bill-grid2">
+        <label class="bill-f"><span>Pays de livraison</span><select id="bill-country">${Object.values(DOC_COUNTRIES).map(c=>`<option value="${c.code}">${c.label}</option>`).join('')}<option value="">Autre pays (TVA à vérifier)</option></select></label>
+        <label class="bill-f"><span>Client</span><select id="bill-kind"><option value="pro">Professionnel</option><option value="part">Particulier</option></select></label>
+      </div>
+      <label class="bill-f" id="bill-vat-box" hidden><span>N° TVA intracommunautaire du client</span><input id="bill-vat" style="text-transform:uppercase" placeholder="BE0123456789"></label>
+      <div id="bill-formalites" class="bill-context bill-formalites" hidden></div>
       <label class="bill-f" id="bill-pct-box" hidden><span>Acompte (% de la commande)</span><input id="bill-pct" type="number" min="1" max="99" step="1" value="${pct>=5&&pct<=95?pct:50}"></label>
       <label class="bill-f" id="bill-opdate-box"><span>Date de livraison</span><input id="bill-opdate" type="date"></label>
       <label class="bill-f"><span>Échéance</span><select id="bill-due-mode"><option value="reception">À réception</option><option value="expedition">Avant expédition</option><option value="date">Date précise</option></select></label>
@@ -9331,6 +9530,9 @@ async function billingPrepare(type){
     el('bill-siren').value = gv('dg-client-siren');
     el('bill-po').value = st.orderKey ? 'Commande site '+st.num : gv('dg-purchase-order');
     el('bill-opdate').value = todayParisISO();
+    el('bill-country').value = gv('dg-country');
+    el('bill-kind').value = gv('dg-client-kind') || 'pro';
+    el('bill-vat').value = gv('dg-vat-number');
     // Commande du site : l'adresse vient de Shopify, à vérifier avant d'émettre.
     if(!gv('dg-addr').trim() || st.orderKey) el('bill-more').open = true;
   }
@@ -9361,12 +9563,19 @@ function billingSync(){
   setg('dg-addr', el('bill-addr').value);
   setg('dg-client-siren', el('bill-siren').value.replace(/\s/g,''));
   setg('dg-purchase-order', el('bill-po').value);
+  setg('dg-country', el('bill-country').value);
+  setg('dg-client-kind', el('bill-kind').value);
+  setg('dg-vat-number', el('bill-vat').value.trim().toUpperCase());
+  const bc = DOC_COUNTRIES[el('bill-country').value];
+  el('bill-vat-box').hidden = !(bc?.zone === 'eu' && el('bill-kind').value !== 'part');
   setg('dg-due-mode', el('bill-due-mode').value);
   try{ syncDueModeField(); }catch(e){}
   setg('dg-due-date', el('bill-due-date').value);
   el('bill-due-date-box').hidden = el('bill-due-mode').value!=='date';
   if(st.type==='FAC') setg('dg-deposit-pct', el('bill-pct').value); else setg('dg-operation-date', el('bill-opdate').value);
   try{ updateDocCalc(); }catch(e){}
+  const fm = el('dg-formalites'), bf = el('bill-formalites');
+  if(bf){ bf.innerHTML = fm ? fm.innerHTML : ''; bf.hidden = !fm || fm.style.display === 'none' || !fm.innerHTML; }
   let G; try{ G = computeGeneratorDoc(); }catch(e){ G = {error:e.message}; }
   const emit = el('bill-emit'), amount = el('bill-amount'), frame = el('bill-frame');
   if(G.error){
@@ -9380,6 +9589,12 @@ function billingSync(){
   const quote = order ? {ttc: order.total_ttc} : findQuoteRecord(st.quoteKey);
   const foreign = quote?.docCurrency && quote.docCurrency!=='EUR';
   if(quote && !foreign && Math.abs((+G.due.orderTTC||0)-(+quote.ttc||0)) > 0.05){
+    const src = order ? null : getVatSettingsFromStored(quote);
+    if(src && G.vatSettings && (src.vatRegime !== G.vatSettings.vatRegime || Math.abs((+src.vatRate||0)-(+G.vatSettings.vatRate||0)) > 0.0001)){
+      billingShowError('Ce pays ou ce type de client change la TVA du devis ('+(src.isVatExempt?'TVA 0 %':'TVA '+String(Math.round(src.vatRate*1000)/10).replace('.',',')+' %')+'). Refais le devis pour ce pays, puis facture-le.');
+      amount.innerHTML = '';
+      return null;
+    }
     billingShowError('Le total recalculé ('+formatDocMoney(G.due.orderTTC)+') ne correspond pas '+(order?'à la commande':'au devis')+' ('+formatDocMoney(quote.ttc)+'). Ouvre le générateur complet pour vérifier.');
     amount.innerHTML = '';
     return null;
