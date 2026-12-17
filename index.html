@@ -4866,7 +4866,7 @@ function getDocDetailSupabaseFields(doc){
 }
 
 // Champs du devis sans colonne dédiée : devise, taux, droits US, disponibilité
-const DOC_META_KEYS = ['country','clientKind','incoterm','payeManuelAt','docLocale','docCurrency','fxRate','ttcCurrency','htCurrency','usDutyRate','usDuties','usClearance','usSalesTaxRate','usSalesTax','usDutiesIncluded','availability','depositPct'];
+const DOC_META_KEYS = ['revisionOf','country','clientKind','incoterm','payeManuelAt','docLocale','docCurrency','fxRate','ttcCurrency','htCurrency','usDutyRate','usDuties','usClearance','usSalesTaxRate','usSalesTax','usDutiesIncluded','availability','depositPct'];
 // Acompte prévu par un devis : celui choisi à la création, 50 % pour les anciens devis (CGV, art. 3.2).
 // Règle de Roméo : acompte 50 % seulement au-delà de 40 chaises avec plusieurs produits. Sinon paiement intégral.
 const DEPOSIT_MIN_CHAIRS = 40;
@@ -5060,7 +5060,7 @@ function openDocGenerator(prospectId){
   // Ouvert depuis une fiche : on y revient après la création
   window.__mpDgOrigin = (document.getElementById('s-fiche')?.classList.contains('active') && currentProspectId) ? {fiche: currentProspectId} : null;
   document.getElementById('doc-generator-overlay')?.remove();
-  dgSourceQuote = null; dgDeductions = []; dgEditingDraft = null;
+  dgSourceQuote = null; dgDeductions = []; dgEditingDraft = null; window.__dgRevision = null;
   const p = prospectId ? prospects.find(x=>x.id===prospectId) : 
             currentProspectId ? prospects.find(x=>x.id===currentProspectId) : null;
   
@@ -6133,7 +6133,7 @@ function buildQuoteMail(d, kind){
   const cats = new Set(items.map(l=>l.productCategory || productCategory(PRODUCTS.find(x=>x.id===l.prodId))));
   const hasChairs = cats.has('chaise') || cats.has('sur-mesure'), hasTables = cats.has('table') || cats.has('plateau') || cats.has('pietement');
   const topic = hasTables && !hasChairs ? (en?'Bistro tables':'Tables bistrot') : hasTables ? (en?'Rattan chairs and bistro tables':'Chaises en rotin et tables bistrot') : (en?'Rattan chairs':'Chaises en rotin');
-  const subject = en ? 'Martingale Paris quote · '+topic : 'Devis Martingale Paris - '+topic;
+  const subject = d.revisionOf ? (en ? 'Updated quote · Martingale Paris · '+topic : 'Nouvelle version de votre devis Martingale Paris - '+topic) : (en ? 'Martingale Paris quote · '+topic : 'Devis Martingale Paris - '+topic);
   // Pas de montant ni d'acompte dans le mail : le devis les porte.
   const pay = en ? 'the signed quote' : 'le devis signé';
   const what = quoteMailWhat(items, en);
@@ -6142,7 +6142,10 @@ function buildQuoteMail(d, kind){
   const hold = new Date(Date.now()+7*864e5).toLocaleDateString(en?'en-GB':'fr-FR',{weekday:'long', day:'numeric', month:'long'});
   const pre = PREORDER_SHIP[en?'en':'fr'];
   const greet = sendGreetings(d).def;
-  const open = en
+  const open = d.revisionOf
+    ? (en ? 'As discussed, please find attached the updated version of our proposal, for '+what+'.\nIt replaces quote '+d.revisionOf+'.'
+          : 'Comme convenu, vous trouverez ci-joint la nouvelle version de notre proposition commerciale, pour '+what+'.\nElle remplace le devis '+d.revisionOf+'.')
+    : en
     ? 'Thank you for your interest in MARTINGALE '+(hasTables?'furniture':'chairs')+'.\nFollowing our discussions, please find attached our proposal for '+what+'.'
     : 'Merci pour l’intérêt que vous portez '+(hasTables?'au mobilier':'à nos chaises')+' MARTINGALE.\nSuite à nos échanges, vous trouverez ci-joint notre proposition commerciale pour '+what+'.';
   let mid = [];
@@ -7173,6 +7176,7 @@ function buildGeneratorRecord(G, prospectId){
     prospectId: prospectId,
     availability,
     ...(type==='DEV'?{depositPct}:{}),
+    ...(type==='DEV' && window.__dgRevision ? {revisionOf: window.__dgRevision} : {}),
     ...(isInvoice?{invoiceDetails}:{}),
     ...(isEnglishQuote?(()=>{const conv=curAmounts;return {docLocale: docLocale.code, docCurrency: docLocale.currency, fxRate: docFx, ttcCurrency: dueCur ? dueCur.ttc : conv.ttc, htCurrency: dueCur ? dueCur.ht : conv.baseHT, ...(dueCur?{orderTTCCurrency: dueCur.orderTTC}:{}), ...(conv.us?{usDutyRate: conv.us.dutyRate, usDuties: conv.duties, usClearance: conv.clearance, usSalesTaxRate: conv.us.salesTaxRate, usSalesTax: conv.salesTax, usDutiesIncluded: conv.us.included}:{})};})():{}),
     createdAt: generatedAt.toISOString(),
@@ -9225,6 +9229,49 @@ async function autoLocateProspect(p){
   return true;
 }
 
+// Modifier un devis envoyé : le générateur s'ouvre rempli avec ce devis. « Créer et envoyer » fait une
+// nouvelle version ; la base range l'ancienne (« Remplacé par … ») et le mail annonce la mise à jour.
+function canReviseQuote(d){ return !!d && d.type==='DEV' && d.statut==='Envoyé' && !d.invoiceIssuedAt; }
+async function reviseQuote(id){
+  const d = findQuoteRecord(id);
+  if(!d){ toast('Devis introuvable','error'); return; }
+  if(!canReviseQuote(d)){ toast(d.num+' est '+String(d.statut||'').toLowerCase()+' : seul un devis envoyé se modifie.','error'); return; }
+  const items = normalizeDocLineItems(d.lineItems || d.line_items).filter(l=>l.prodId && PRODUCTS.some(p=>p.id===l.prodId) && (+l.qty||0)>0);
+  document.getElementById('send-doc-overlay')?.remove();
+  openDocGenerator(d.prospectId || null);
+  await new Promise(r=>setTimeout(r, 60));
+  const set = (k,v) => { const e = document.getElementById(k); if(e && v!=null) e.value = v; };
+  set('dg-prospect-id', d.prospectId || '');
+  set('dg-contact', d.contactName || ''); set('dg-company', d.company || '');
+  set('dg-email', d.email || ''); set('dg-tel', d.tel || '');
+  set('dg-addr', d.billingAddress || ''); set('dg-livraison', d.shippingAddress || '');
+  set('dg-dept', d.deliveryDept || ''); set('dg-validite', d.validity || '30 jours');
+  set('dg-remise', +d.globalDiscountPct || 0);
+  // Pays, type de client, n° de TVA, Incoterm
+  if(d.docLocale && d.docLocale!=='FR'){ try{ selectDocLocale(d.docLocale); }catch(e){} const fx = document.getElementById('dg-fx-rate'); if(fx && d.fxRate){ fx.value = String(d.fxRate).replace('.',','); fx.dataset.manual = '1'; } }
+  if(d.country){ set('dg-country', d.country); set('dg-client-kind', d.clientKind || 'pro'); try{ onDocCountryChange('dg'); }catch(e){} }
+  set('dg-vat-number', d.customerVatNumber || ''); if(d.incoterm) set('dg-incoterm', d.incoterm);
+  // Livraison : offerte, montant saisi à la main, ou calcul automatique
+  const free = document.getElementById('dg-livofferte');
+  if(free) free.checked = d.shippingMode==='offerte';
+  if(d.shippingMode==='manual' && d.shippingManualHT!=null) set('dg-ship-manual', String(d.shippingManualHT).replace('.',','));
+  // Disponibilité et acompte du devis d'origine
+  const av = document.querySelector('input[name="dg-availability"][value="'+(d.availability==='commande'?'commande':'stock')+'"]'); if(av) av.checked = true;
+  const dep = document.getElementById('dg-quote-deposit'); if(dep){ dep.checked = (+d.depositPct||0) > 0; window.__dgDepositManual = true; }
+  // Lignes : prix et remises du devis envoyé (un prix négocié est gardé)
+  if(items.length){
+    dgLignes = items.map((l,i)=>{ const pr = PRODUCTS.find(x=>x.id===l.prodId); const keep = pr && Math.abs((+pr.price||0) - (+l.unitPriceHT||0)) > 0.004 && +l.unitPriceHT>0;
+      return {id:'rv-'+i+'-'+Date.now(), prodId:l.prodId, qty:+l.qty||1, remise:+l.lineDiscountPct||0, price: keep ? +l.unitPriceHT : null}; });
+    renderLignesProduits();
+  }
+  window.__dgRevision = d.num;
+  const t = document.getElementById('dg-title'); if(t) t.textContent = 'Nouvelle version de '+d.num;
+  const sub = document.getElementById('dg-subtitle'); if(sub) sub.textContent = 'Modifie le devis puis « Créer et envoyer ». '+d.num+' sera rangé, remplacé par la nouvelle version.';
+  try{ syncVatControlVisibility('dg'); }catch(e){}
+  updateDocCalc();
+  if(!items.length) toast('Lignes du devis introuvables : ajoute les produits.','error');
+}
+
 // Devis express : la demande du site devient un devis prêt à partir, en un clic.
 // Modèle et quantité tirés de la demande, adresse et livraison retrouvées, puis la fenêtre d'envoi s'ouvre.
 // S'il manque quelque chose (modèle inconnu, lieu de livraison, e-mail), le devis reste ouvert pour le compléter.
@@ -10545,7 +10592,7 @@ function renderToday(){
       <button type="button" class="td-who" onclick="${d.prospectId?`openFiche('${esc(d.prospectId)}')`:`go('devis')`}"><b>${esc(getDocClientLabel(d)||'Client')}</b><span>${esc(d.num)}${docLinesLabel(d)?' · '+esc(docLinesLabel(d)):''}</span></button>
       <span class="td-what td-amount">${formatDocMoney(d.ttc)} TTC</span>
       <span class="td-when ${ageClass(j,7,14)}">J+${j}</span>
-      <div class="td-act">${d.prospectId?`<button type="button" class="btn btn-sm" onclick="goRelanceWA('${esc(d.prospectId)}')">WhatsApp</button><button type="button" class="btn btn-sm" onclick="openSendDocument('${esc(d.id||d.num)}')">Renvoyer</button>`:''}<button type="button" class="btn btn-sm td-ok" onclick="accepterDevis('${esc(d.id||d.num)}')">Signé</button></div>
+      <div class="td-act">${d.prospectId?`<button type="button" class="btn btn-sm" onclick="goRelanceWA('${esc(d.prospectId)}')">WhatsApp</button><button type="button" class="btn btn-sm" onclick="openSendDocument('${esc(d.id||d.num)}')">Renvoyer</button>`:''}${canReviseQuote(d)?`<button type="button" class="btn btn-sm" title="Modifier le devis et envoyer une nouvelle version" onclick="reviseQuote('${esc(d.id||d.num)}')">Modifier</button>`:''}<button type="button" class="btn btn-sm td-ok" onclick="accepterDevis('${esc(d.id||d.num)}')">Signé</button></div>
     </div>`).join(''), relances.length>8?`<button type="button" class="td-more" onclick="go('devis')">Voir les ${relances.length} devis</button>`:'');
   html+=section('Factures à émettre','devis payés ou livrés, et brouillons', toBill.map(({d,paid,lastReceipt,delivered,deposit})=>`
     <div class="td-row">
@@ -10993,7 +11040,7 @@ function populateFiche(id){
         <div style="font-size:10px;color:var(--gris-l);margin-top:3px">${getDocProductSummary(d)}</div>
         <div style="font-size:10px;color:var(--gris-l);margin-top:2px">${d.date||''}${vatSettings.isVatExempt?' · TVA 0%':''}${d.shippingHT!==null&&d.shippingHT!==undefined?' · Liv. '+formatDocMoney(d.shippingHT)+' HT':''}</div>
         ${d.type==='DEV'&&docViewedLabel(d.num)?`<div style="font-size:11px;color:var(--vert-ok);font-weight:600;margin-top:3px">${escapeHTML(docViewedLabel(d.num))}</div>`:''}
-        ${d.type==='DEV'&&!['Refusé','Remplacé','Doublon','Archivé'].includes(d.statut)?`<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-sm${d.statut==='Envoyé'||d.statut==='Accepté'?'':' btn-primary'}" onclick="openSendDocument('${d.id||d.num}')">${d.statut==='Envoyé'||d.statut==='Accepté'?'Renvoyer par mail':'Envoyer par mail'}</button></div>`:''}
+        ${d.type==='DEV'&&!['Refusé','Remplacé','Doublon','Archivé'].includes(d.statut)?`<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-sm${d.statut==='Envoyé'||d.statut==='Accepté'?'':' btn-primary'}" onclick="openSendDocument('${d.id||d.num}')">${d.statut==='Envoyé'||d.statut==='Accepté'?'Renvoyer par mail':'Envoyer par mail'}</button>${canReviseQuote(d)?`<button class="btn btn-sm" title="Modifier le devis et envoyer une nouvelle version" onclick="reviseQuote('${d.id||d.num}')">Modifier</button>`:''}</div>`:''}
         ${d.type==='DEV'&&['Envoyé','Accepté'].includes(d.statut)?`<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn btn-sm" onclick="invoiceFromQuote('${d.id||d.num}','FAC')">Acompte</button><button class="btn btn-sm btn-primary" onclick="invoiceFromQuote('${d.id||d.num}','FDF')">${findDraftForQuote(d.num,'FDF')?'Reprendre la facture':'Facture définitive'}</button></div>`:''}
       </div>`;
     }).join('') : '<div style="font-size:11px;color:var(--gris-l);padding:8px 0">Aucun devis généré</div>';
@@ -11245,7 +11292,7 @@ function afCard(d, col){
   const ts = parseDocDateValue(d.createdAt||d.date);
   const ago = ts ? relativeTime(new Date(ts).toISOString()) : (d.date||'');
   let act = '';
-  if(col==='envoye') act = `<button type="button" class="btn btn-sm" onclick="event.stopPropagation();openSendDocument('${id}')">${viewed?'Relancer':'Envoyer'}</button>`;
+  if(col==='envoye') act = `<button type="button" class="btn btn-sm" onclick="event.stopPropagation();openSendDocument('${id}')">${viewed?'Relancer':'Envoyer'}</button><button type="button" class="btn btn-sm" title="Modifier le devis et envoyer une nouvelle version" onclick="event.stopPropagation();reviseQuote('${id}')">Modifier</button>`;
   // Un seul bouton « Facturer » : le choix Facture / Acompte se fait dans la fenêtre qui s'ouvre
   else if(col==='accepte') act = `<button type="button" class="btn btn-sm btn-primary" onclick="event.stopPropagation();openBilling('${id}','FDF')" title="Facture, ou acompte au choix dans la fenêtre">Facturer</button>`;
   else if(col==='facture' && d.type==='DEV' && !inv.some(i=>i.type!=='FAC')) act = `<button type="button" class="btn btn-sm" onclick="event.stopPropagation();openBilling('${id}','FDF')" title="Facture, ou nouvel acompte au choix dans la fenêtre">Facturer</button>`;
@@ -11446,6 +11493,7 @@ function renderDevisList(){
           ${isArchivedDoc(d)?`<button class="btn btn-sm" title="Remettre ce document dans la liste" onclick="restoreArchivedDoc('${d.id||d.num}')">Restaurer</button>`:''}
           ${d.prospectId?`<button class="btn btn-sm" onclick="openFiche('${d.prospectId}')">Fiche</button>`:''}
           ${(d.invoiceIssuedAt||isDevis)?`<button class="btn btn-sm" title="Envoyer au client un lien vers le document" onclick="openSendDocument('${d.id||d.num}')">Envoyer</button>`:''}
+          ${isDevis&&canReviseQuote(d)?`<button class="btn btn-sm" title="Modifier le devis et envoyer une nouvelle version" onclick="reviseQuote('${d.id||d.num}')">Modifier</button>`:''}
           ${d.invoiceIssuedAt?(d.pennylane?.invoice_id?`<span class="badge b-won" title="Facture enregistrée dans Pennylane">${d.pennylane.paid?'Payée · Pennylane':'Pennylane ✓'}</span>`:`<button class="btn btn-sm" title="Envoyer la facture dans Pennylane" onclick="pushInvoiceToPennylaneById('${d.id||d.num}',this)">→ Pennylane</button>`):''}
           ${d.invoiceIssuedAt?`<button class="btn btn-sm" title="Réimprimer la facture" onclick="reprintInvoice('${d.id||d.num}')">Réimprimer</button>`:''}
           ${!d.invoiceIssuedAt?`<button class="btn btn-sm" style="background:#FDEDEC;color:#922B21;border-color:#F5CBA7" onclick="deleteDevis('${d.id||d.num}',this.closest('tr'))">✕</button>`:''}
