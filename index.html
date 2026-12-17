@@ -1764,11 +1764,11 @@ const TABLE_EN = (()=>{
   Object.entries(TABLE_EN_COL).forEach(([k,[c,cer]])=>{
     const Cer = cer.charAt(0).toUpperCase()+cer.slice(1);
     out['plateau-'+k] = {name:'Martingale bistro table top · '+c, lines:[Cer+', glossy', 'Solid brass rim · Ø 60 cm', outdoor]};
-    out['table-'+k+'-fonte'] = {name:'Martingale round bistro table · '+c+', cast iron base', lines:['Glossy '+cer+' top', 'Brass rim · cast iron base 11.3 kg', outdoor]};
-    out['table-'+k+'-pliant'] = {name:'Martingale round bistro table · '+c+', folding base', lines:['Glossy '+cer+' top', 'Brass rim · folding aluminium base 4.7 kg', outdoor]};
+    out['table-'+k+'-fonte'] = {name:'Martingale round bistro table · '+c+', cast iron base', lines:['Glossy '+cer+' top', 'Ø 60 cm · brass rim · cast iron base', outdoor]};
+    out['table-'+k+'-pliant'] = {name:'Martingale round bistro table · '+c+', folding base', lines:['Glossy '+cer+' top', 'Ø 60 cm · brass rim · folding aluminium base', outdoor]};
   });
-  out['pied-fonte'] = {name:'Martingale cast iron bistro table base', lines:['Solid cast iron, double anti-corrosion', '72 cm · 11.3 kg, steady in the wind', outdoor]};
-  out['pied-pliant'] = {name:'Martingale folding aluminium table base', lines:['Cast aluminium, rust-free', 'Folds in one move · 4.7 kg', outdoor]};
+  out['pied-fonte'] = {name:'Martingale cast iron bistro table base', lines:['Solid cast iron, double anti-corrosion', 'For Ø 60 cm tops · 72 cm high', outdoor]};
+  out['pied-pliant'] = {name:'Martingale folding aluminium table base', lines:['Cast aluminium, rust-free', 'For Ø 60 cm tops · folds in one move', outdoor]};
   return out;
 })();
 // Lignes de description d'un produit hors chaise : « ligne 1 / ligne 2 / ligne 3 »
@@ -6075,31 +6075,113 @@ function sendGreetings(d){
   const def = (civ && last) ? opts.find(o=>o.k===civ) : (first ? opts.find(o=>o.k==='P') : opts[opts.length-1]);
   return {opts, def: def.t};
 }
-function defaultSendMessage(d){
+// ── Mails d'envoi de devis : un modèle par cas, écrit d'après les mails de Roméo.
+// stock : tout est en stock · pre : précommande (prochain arrivage) · custom : sur-mesure
+// mixte : livraison en deux temps · ref : coloris à choisir (modèle de référence)
+const QUOTE_MAIL_KINDS = [
+  {k:'stock',  fr:'En stock',          en:'In stock'},
+  {k:'pre',    fr:'Précommande',       en:'Pre-order'},
+  {k:'custom', fr:'Sur-mesure',        en:'Custom'},
+  {k:'mixte',  fr:'Deux temps',        en:'Two shipments'},
+  {k:'ref',    fr:'Coloris à choisir', en:'Colours to choose'}
+];
+const PREORDER_SHIP = {fr:'début février 2027', en:'early February 2027'};
+// Disponibilité d'une ligne : stock, pre (pas encore arrivé) ou custom
+function quoteLineAvail(l){
+  const pr = PRODUCTS.find(x=>x.id===l.prodId);
+  const cat = l.productCategory || (pr && productCategory(pr)) || '';
+  if(cat==='sur-mesure' || /^(cfg-|custom-)/.test(l.prodId||'')) return 'custom';
+  if(cat==='table' || cat==='plateau' || cat==='pietement') return new Date().toISOString().slice(0,10) < TABLES_SHIP_FROM ? 'pre' : 'stock';
+  if(cat==='chaise' || (pr && isCatalogChair(pr))) return Math.round(stockData[l.prodId]||0) >= (+l.qty||0) ? 'stock' : 'pre';
+  return 'stock';
+}
+// « 14 chaises Rouge Grenat », « 12 tables bistrot Vert sapin, pied pliant », « 4 plateaux Marbre blanc »
+function quoteLinePhrase(l, en){
+  const pr = PRODUCTS.find(x=>x.id===l.prodId);
+  const cat = l.productCategory || (pr && productCategory(pr)) || 'chaise';
+  const q = +l.qty||0, name = (pr && pr.name) || l.productLabel || l.productName || '';
+  if(cat==='sur-mesure' || /^(cfg-|custom-)/.test(l.prodId||'')) return en ? q+' custom chair'+(q>1?'s':'') : q+' chaise'+(q>1?'s':'')+' personnalisée'+(q>1?'s':'');
+  if(cat==='chaise') return en ? q+' '+name+' chair'+(q>1?'s':'') : q+' chaise'+(q>1?'s':'')+' '+name;
+  if(en && TABLE_EN[l.prodId]) return q+' × '+TABLE_EN[l.prodId].name.replace(/^Martingale /,'');
+  if(cat==='table') return q+' table'+(q>1?'s':'')+' bistrot '+name.replace(/^Table bistrot ronde /i,'');
+  if(cat==='plateau') return q+' plateau'+(q>1?'x':'')+' '+name.replace(/^Plateau de table bistrot /i,'');
+  if(cat==='pietement') return q+' '+(q>1?name.replace(/^Pied/,'pieds'):name.charAt(0).toLowerCase()+name.slice(1));
+  return q+' × '+name;
+}
+function quoteMailJoin(arr, en){ return arr.length<2 ? (arr[0]||'') : arr.slice(0,-1).join(', ')+(en?' and ':' et ')+arr[arr.length-1]; }
+function quoteMailWhat(items, en){
+  if(!items.length) return en ? 'your Martingale furniture' : 'votre mobilier Martingale';
+  if(items.length<=3) return quoteMailJoin(items.map(l=>quoteLinePhrase(l, en)), en);
+  const chairs = items.filter(l=>['stock','pre','custom'].includes(quoteLineAvail(l)) && /chaise|sur-mesure/.test(l.productCategory||productCategory(PRODUCTS.find(x=>x.id===l.prodId)))).reduce((s,l)=>s+(+l.qty||0),0);
+  const tables = items.filter(l=>(l.productCategory||productCategory(PRODUCTS.find(x=>x.id===l.prodId)))==='table').reduce((s,l)=>s+(+l.qty||0),0);
+  const parts = [];
+  if(chairs) parts.push(en ? chairs+' chairs' : chairs+' chaises');
+  if(tables) parts.push(en ? tables+' bistro tables' : tables+' tables bistrot');
+  return parts.length ? quoteMailJoin(parts, en) : (en ? 'your Martingale furniture' : 'votre mobilier Martingale');
+}
+function quoteMailKind(d){
+  const items = quoteMailFacts(d).items;
+  const kinds = new Set(items.map(quoteLineAvail));
+  if(kinds.size > 1) return 'mixte';
+  return kinds.has('custom') ? 'custom' : kinds.has('pre') ? 'pre' : 'stock';
+}
+function buildQuoteMail(d, kind){
   const en = d.docLocale==='US'||d.docLocale==='UK';
-  if(d.type==='DEV'){
-    const f = quoteMailFacts(d);
-    const join = (arr, and) => arr.length<2 ? (arr[0]||'') : arr.slice(0,-1).join(', ')+' '+and+' '+arr[arr.length-1];
-    let what;
-    if(f.custom.length && !f.catalog.length) what = en ? f.total+' custom Martingale chairs' : f.total+' chaises personnalisées';
-    else if(f.chairs.length && f.chairs.length<=3 && f.chairs.every(l=>f.name(l))) what = join(f.chairs.map(l=>(+l.qty)+(en?' ':' chaises ')+f.name(l)+(en?' chairs':'')), en?'and':'et');
-    else what = f.total ? (en ? f.total+' Martingale chairs' : f.total+' chaises Martingale') : (en ? 'your Martingale chairs' : 'vos chaises Martingale');
-    let delay;
-    if(f.custom.length) delay = en
-      ? 'Please note that custom models are made to order, with a production and delivery time of about 16 weeks.'
-      : 'À noter que les modèles personnalisés sont fabriqués sur commande, avec un délai de fabrication et de livraison d’environ 16 semaines.';
-    else if(f.inStock) delay = en
-      ? 'Please note that these models are in stock: shipped within 48 hours, delivered within 5 working days.'
-      : 'À noter que ces modèles sont disponibles en stock : expédition sous 48 h, livraison en 5 jours ouvrés maximum.';
-    else if(f.catalog.length) delay = en
-      ? 'Please note that some models need to be restocked, with a lead time of about 14 weeks.'
-      : 'À noter que certains modèles nécessitent un réapprovisionnement, avec un délai d’environ 14 semaines.';
-    const greet = sendGreetings(d).def;
-    const body = en
-      ? [greet+',', 'Thank you for your interest in MARTINGALE chairs.\nFollowing our discussions, please find attached our proposal for '+what+'.', delay, 'Feel free to share your thoughts or any questions. We can of course adjust our proposal to your needs.', 'I remain at your disposal and would be delighted to support you in this project.', 'Have a lovely day,', 'Best regards,\n'+quoteMailSignature(true)]
-      : [greet+',', 'Merci pour l’intérêt que vous portez à nos chaises MARTINGALE.\nSuite à nos échanges, vous trouverez ci-joint notre proposition commerciale pour '+what+'.', delay, 'N’hésitez pas à me faire part de vos impressions ou de vos éventuelles questions. Nous pouvons naturellement ajuster notre proposition en fonction de vos besoins.', 'Je reste à votre disposition et serai ravi de vous accompagner dans ce projet.', 'Très belle journée,', 'Bien cordialement,\n'+quoteMailSignature(false)];
-    return {subject: en ? 'Martingale Paris quote · Rattan chairs' : 'Devis Martingale Paris - Chaises en rotin', message: body.filter(Boolean).join('\n\n')};
+  const f = quoteMailFacts(d);
+  const items = f.items;
+  kind = kind || quoteMailKind(d);
+  const cats = new Set(items.map(l=>l.productCategory || productCategory(PRODUCTS.find(x=>x.id===l.prodId))));
+  const hasChairs = cats.has('chaise') || cats.has('sur-mesure'), hasTables = cats.has('table') || cats.has('plateau') || cats.has('pietement');
+  const topic = hasTables && !hasChairs ? (en?'Bistro tables':'Tables bistrot') : hasTables ? (en?'Rattan chairs and bistro tables':'Chaises en rotin et tables bistrot') : (en?'Rattan chairs':'Chaises en rotin');
+  const subject = en ? 'Martingale Paris quote · '+topic : 'Devis Martingale Paris - '+topic;
+  // Pas de montant ni d'acompte dans le mail : le devis les porte.
+  const pay = en ? 'the signed quote' : 'le devis signé';
+  const what = quoteMailWhat(items, en);
+  const n = items.reduce((s,l)=>s+(+l.qty||0),0);
+  const them = en ? 'them' : (n>1 ? 'les' : 'le');
+  const hold = new Date(Date.now()+7*864e5).toLocaleDateString(en?'en-GB':'fr-FR',{weekday:'long', day:'numeric', month:'long'});
+  const pre = PREORDER_SHIP[en?'en':'fr'];
+  const greet = sendGreetings(d).def;
+  const open = en
+    ? 'Thank you for your interest in MARTINGALE '+(hasTables?'furniture':'chairs')+'.\nFollowing our discussions, please find attached our proposal for '+what+'.'
+    : 'Merci pour l’intérêt que vous portez '+(hasTables?'au mobilier':'à nos chaises')+' MARTINGALE.\nSuite à nos échanges, vous trouverez ci-joint notre proposition commerciale pour '+what+'.';
+  let mid = [];
+  if(kind==='stock') mid = en
+    ? ['Good news: '+(n>1?'these models are':'this model is')+' in stock. Shipped within 48 hours, delivered within 5 working days.\nI am holding '+them+' for you until '+hold+'.', 'To confirm the order, simply send me '+pay+'.']
+    : ['Bonne nouvelle : '+(n>1?'ces modèles sont':'ce modèle est')+' en stock. Expédition sous 48 h, livraison en 5 jours ouvrés maximum.\nJe vous '+them+' réserve jusqu’au '+hold+' inclus.', 'Pour valider la commande, il suffit de me retourner '+pay+'.'];
+  else if(kind==='pre') mid = en
+    ? ['These pieces are available for pre-order, shipping from '+pre+'.\nOrdering now secures your pieces from our first delivery. Quantities are limited.', 'To book them, simply send me '+pay+'. I will then confirm your shipping date.']
+    : ['Ces pièces sont en précommande, pour une expédition à partir de '+pre+'.\nCommander dès maintenant vous garantit vos pièces sur ce premier arrivage. Les quantités sont limitées.', 'Pour les réserver, il suffit de me retourner '+pay+'. Je vous confirme ensuite la date d’expédition.'];
+  else if(kind==='custom') mid = en
+    ? ['Your chairs are made to order in the colours you choose. Allow about 16 weeks for production and delivery.\nWe can of course adjust the colours before production starts.', 'Production starts as soon as your order is confirmed.']
+    : ['Vos chaises sont fabriquées sur commande, aux couleurs choisies. Comptez environ 16 semaines de fabrication et de livraison.\nNous pouvons bien sûr ajuster les couleurs avant de lancer la fabrication.', 'Nous lançons la fabrication dès la confirmation de votre commande.'];
+  else if(kind==='mixte'){
+    const g = {stock:[], pre:[], custom:[]};
+    items.forEach(l=>g[quoteLineAvail(l)].push(l));
+    const rows = [];
+    if(g.stock.length) rows.push('- '+quoteMailJoin(g.stock.map(l=>quoteLinePhrase(l,en)),en)+(en?': in stock, shipped within 48 hours.':' : en stock, expédition sous 48 h.'));
+    if(g.pre.length) rows.push('- '+quoteMailJoin(g.pre.map(l=>quoteLinePhrase(l,en)),en)+(en?': pre-order, shipping from '+pre+'.':' : en précommande, expédition à partir de '+pre+'.'));
+    if(g.custom.length) rows.push('- '+quoteMailJoin(g.custom.map(l=>quoteLinePhrase(l,en)),en)+(en?': made to order, about 16 weeks.':' : fabrication sur commande, environ 16 semaines.'));
+    if(rows.length < 2) rows.length = 0;
+    mid = en
+      ? [rows.length ? 'Delivery will take place in two stages:\n'+rows.join('\n') : 'Delivery can take place in two stages, as discussed.', 'To confirm the order, simply send me '+pay+'.']
+      : [rows.length ? 'La livraison se fera en deux temps :\n'+rows.join('\n') : 'La livraison pourra se faire en deux temps, comme convenu.', 'Pour valider la commande, il suffit de me retourner '+pay+'.'];
   }
+  else if(kind==='ref'){
+    const first = items.find(l=>(l.productCategory||productCategory(PRODUCTS.find(x=>x.id===l.prodId)))==='chaise');
+    const refName = first ? ((PRODUCTS.find(x=>x.id===first.prodId)||{}).name || '') : '';
+    mid = en
+      ? [(refName ? 'I used the '+refName+' model as a reference for this quote.' : 'I used one of our models as a reference for this quote.')+'\nThe final colours are still to be chosen together, and you can mix several models.', 'You can browse all our models here:\n'+(d.docLocale==='UK'?'https://martingaleparis.co.uk/collections/all':'https://martingaleparis.com/collections/all')]
+      : [(refName ? 'J’ai pris le modèle '+refName+' comme référence pour établir ce devis.' : 'J’ai pris l’un de nos modèles comme référence pour établir ce devis.')+'\nLes coloris définitifs restent à choisir ensemble, et vous pouvez mélanger plusieurs modèles.', 'Vous trouverez tous nos modèles ici :\nhttps://martingaleparis.fr/collections/chaises-martingale'];
+  }
+  const close = en
+    ? ['I remain at your disposal and would be delighted to support you in this project.', 'Have a lovely day,', 'Best regards,\n'+quoteMailSignature(true)]
+    : ['Je reste à votre disposition et serai ravi de vous accompagner dans ce projet.', 'Très belle journée,', 'Bien cordialement,\n'+quoteMailSignature(false)];
+  return {subject, message: [greet+',', open, ...mid, ...close].filter(Boolean).join('\n\n'), kind};
+}
+function defaultSendMessage(d, kind){
+  const en = d.docLocale==='US'||d.docLocale==='UK';
+  if(d.type==='DEV') return buildQuoteMail(d, kind);
   // Facture : « Voici votre facture Martingale », PDF joint. Déjà réglée (site, virement reçu) : on le dit.
   const label = d.type==='FAC' ? (en?'deposit invoice':'facture d’acompte') : (en?'invoice':'facture');
   const paid = d.statut==='Payée';
@@ -6167,8 +6249,9 @@ function openSendDocument(id){
     <div style="font-size:12px;color:#888">Le ${d.type==='DEV'?'devis':'document'} part en pièce jointe PDF : « ${escapeHTML(sendPdfName(d))} ».${gmailSenderActive()?' Envoyé depuis '+escapeHTML(window.__gmailSender.mailbox)+', il se range dans tes Envoyés.':''}</div>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Destinataire</span><input id="sd-to" type="email" value="${escapeHTML(d.email||'')}" placeholder="client@exemple.fr"></label>
     <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Objet</span><input id="sd-subject" type="text" value="${escapeHTML(def.subject)}"></label>
+    ${d.type==='DEV' ? `<div class="sd-kind" role="group" aria-label="Type de mail" style="display:flex;gap:6px;flex-wrap:wrap"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase;align-self:center;margin-right:4px">Cas</span>${QUOTE_MAIL_KINDS.map(o=>`<button type="button" class="ag-chip${o.k===def.kind?' is-on':''}" data-kind="${o.k}">${o.fr}</button>`).join('')}</div>` : ''}
     <div class="sd-greet" role="group" aria-label="Formule d’appel">${sendGreetings(d).opts.map(o=>`<button type="button" class="ag-chip${o.t===sendGreetings(d).def?' is-on':''}" data-greet="${escapeHTML(o.t)}">${escapeHTML(o.t)}</button>`).join('')}</div>
-    <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Message</span><textarea id="sd-message" rows="9">${escapeHTML(def.message)}</textarea></label>
+    <label class="field" style="margin:0"><span style="font-size:10px;font-weight:600;color:#999;text-transform:uppercase">Message</span><textarea id="sd-message" rows="14">${escapeHTML(def.message)}</textarea></label>
     ${viaGmail?'<div style="font-size:11px;color:#888;margin-top:-6px">Ta signature Gmail est ajoutée en bas du mail.</div>':''}
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
       <button type="button" class="btn" id="sd-pdf">Télécharger le PDF</button>
@@ -6180,6 +6263,17 @@ function openSendDocument(id){
     </div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
+  ov.querySelectorAll('.sd-kind [data-kind]').forEach(b=>b.addEventListener('click', ()=>{
+    const ta = document.getElementById('sd-message'); if(!ta) return;
+    const greetLine = ta.value.split('\n')[0];
+    const m = defaultSendMessage(d, b.dataset.kind);
+    let msg = m.message;
+    if(viaGmail && msg.endsWith('\n'+crmSig)) msg = msg.slice(0, -crmSig.length-1).trimEnd();
+    const lines = msg.split('\n'); if(/,$/.test(greetLine)) lines[0] = greetLine;
+    ta.value = lines.join('\n');
+    document.getElementById('sd-subject').value = m.subject;
+    ov.querySelectorAll('.sd-kind [data-kind]').forEach(x=>x.classList.toggle('is-on', x===b));
+  }));
   ov.querySelectorAll('.sd-greet [data-greet]').forEach(b=>b.addEventListener('click', ()=>{
     const ta = document.getElementById('sd-message'); if(!ta) return;
     const lines = ta.value.split('\n'); lines[0] = b.dataset.greet+',';
