@@ -1754,8 +1754,29 @@ function getProductDisplayName(p, en){
   const cat = productCategory(p);
   if(cat==='chaise') return (en ? 'Martingale Chair ' : 'Chaise Martingale ') + p.name;
   if(cat==='sur-mesure') return (en ? 'Custom Martingale chair · ' : 'Chaise Martingale sur-mesure · ') + p.name;
+  if(en && TABLE_EN[p.id]) return TABLE_EN[p.id].name;
   return p.name;
 }
+// Gamme tables : version anglaise des noms et des trois lignes de description
+const TABLE_EN_COL = {'marbre-blanc':['White marble','marble-effect ceramic'],'creme':['Cream','cream ceramic'],'rouge-bordeaux':['Burgundy red','burgundy red ceramic'],'vert-sapin':['Fir green','fir green ceramic']};
+const TABLE_EN = (()=>{
+  const out = {}, outdoor = 'Designed for outdoor use';
+  Object.entries(TABLE_EN_COL).forEach(([k,[c,cer]])=>{
+    const Cer = cer.charAt(0).toUpperCase()+cer.slice(1);
+    out['plateau-'+k] = {name:'Martingale bistro table top · '+c, lines:[Cer+', glossy', 'Solid brass rim · Ø 60 cm', outdoor]};
+    out['table-'+k+'-fonte'] = {name:'Martingale round bistro table · '+c+', cast iron base', lines:['Glossy '+cer+' top', 'Brass rim · cast iron base 11.3 kg', outdoor]};
+    out['table-'+k+'-pliant'] = {name:'Martingale round bistro table · '+c+', folding base', lines:['Glossy '+cer+' top', 'Brass rim · folding aluminium base 4.7 kg', outdoor]};
+  });
+  out['pied-fonte'] = {name:'Martingale cast iron bistro table base', lines:['Solid cast iron, double anti-corrosion', '72 cm · 11.3 kg, steady in the wind', outdoor]};
+  out['pied-pliant'] = {name:'Martingale folding aluminium table base', lines:['Cast aluminium, rust-free', 'Folds in one move · 4.7 kg', outdoor]};
+  return out;
+})();
+// Lignes de description d'un produit hors chaise : « ligne 1 / ligne 2 / ligne 3 »
+function productDescLines(p, en){
+  if(en && TABLE_EN[p.id]) return TABLE_EN[p.id].lines.slice();
+  return String(p.desc||'').split(' / ').map(x=>x.trim()).filter(Boolean);
+}
+const TABLES_SHIP_FROM = '2027-02-01';
 function productOptionLabel(p, price){
   const cat = productCategory(p);
   const tag = p.ref ? '['+p.ref+'] ' : (cat==='sur-mesure' ? '✦ ' : '');
@@ -1837,6 +1858,12 @@ const DOC_COUNTRIES = {
   US: {code:'US', label:'États-Unis', en:'United States', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']]}
 };
 const DOC_ORIGIN = ['Indonésie','Indonesia'];
+// Origine par famille : plateaux fabriqués en Turquie, pieds en Chine
+const DOC_ORIGIN_BY_CAT = {
+  plateau:   ['Turquie','Turkey'],
+  pietement: ['Chine','China'],
+  table:     ['Turquie (plateau) · Chine (pied)','Turkey (top) · China (base)']
+};
 // Réglages d'export, propres à Martingale (à valider avec le comptable) : guichet OSS, EORI, codes SH.
 function exportSettings(){
   let v = {}; try{ v = JSON.parse(localStorage.getItem('mp_export_settings')||'{}') || {}; }catch(e){}
@@ -6725,8 +6752,13 @@ function buildDocHtml(ctx){
     const name = getProductDisplayName(p, en);
     const matA = L('Rotin Malacca · fibre brillante','Malacca rattan · glossy '+(isUS?'fiber':'fibre'));
     const matB = L('Vernis marin · patins de renfort','Marine varnish · reinforcement glides');
+    const isTableRange = cat === 'table' || cat === 'plateau' || cat === 'pietement';
+    const dl = isChair ? [] : productDescLines(p, en);
+    const shipNote = (!isChair && isTableRange && isQuote && new Date().toISOString().slice(0,10) < TABLES_SHIP_FROM) ? `<span class="muted">${L('Expédition à partir de février 2027','Ships from February 2027')}</span>` : '';
     const descHtml = !isChair
-      ? (p.desc ? `<span class="muted">${esc(p.desc)}</span>` : '')
+      ? (dens === 0 ? dl.map(x=>`<span class="muted">${esc(x)}</span>`).join('')
+        : dens === 1 && dl.length > 1 ? `<span class="muted">${esc(dl[0])}</span><span class="muted">${esc(dl.slice(1).join(' · '))}</span>`
+        : (dl.length ? `<span class="muted">${esc(dl.join(' · '))}</span>` : '')) + shipNote
       : dens === 2
       ? `<span class="muted">${esc([col, L('rotin Malacca, vernis marin','Malacca rattan, marine varnish')].filter(Boolean).join(' · '))}</span>`
       : `${col?`<span class="muted">${esc(col)}</span>`:''}${dens===0 && isQuote ? `<span class="muted">${matA}</span><span class="muted">${matB}</span>` : `<span class="muted">${matA} · ${L('vernis marin','marine varnish')}</span>`}`;
@@ -6736,7 +6768,7 @@ function buildDocHtml(ctx){
     const photo = p.img ? `<img class="ph" src="${p.img}" alt="${esc(p.name)}" style="width:${ph[0]}px;height:${ph[1]}px">` : `<div class="ph" style="width:${ph[0]}px;height:${ph[1]}px"></div>`;
     // Export : code douanier (SH) et pays d'origine sur chaque ligne
     const hs = isExport ? (isChair ? xs.hsChair : (cat === 'table' || cat === 'plateau' || cat === 'pietement' ? xs.hsTable : '')) : '';
-    const customs = isExport ? `<span class="muted">${[hs ? L('Code SH ','HS code ')+esc(hs) : '', L('Origine : ','Origin: ')+L(DOC_ORIGIN[0], DOC_ORIGIN[1])].filter(Boolean).join(' · ')}</span>` : '';
+    const customs = isExport ? `<span class="muted">${[hs ? L('Code SH ','HS code ')+esc(hs) : '', L('Origine : ','Origin: ')+L(...(DOC_ORIGIN_BY_CAT[cat] || DOC_ORIGIN))].filter(Boolean).join(' · ')}</span>` : '';
     return `<div class="grid row" style="grid-template-columns:${cols}">${photo}<div class="desc"><span class="pname serif">${esc(name)}</span>${descHtml}${customs}</div><span class="c qty">${l.qty}</span>${price}<span class="r ltot">${money(l.total)}</span></div>`;
   }).join('');
 
