@@ -1859,7 +1859,7 @@ const DOC_COUNTRIES = {
   ES: {code:'ES', label:'Espagne', en:'Spain', zone:'eu', rate:0.21, vatName:'espagnole', tr:[['espagnol','Entrega intracomunitaria exenta de IVA, art. 138 Directiva 2006/112/CE']]},
   NL: {code:'NL', label:'Pays-Bas', en:'Netherlands', zone:'eu', rate:0.21, vatName:'néerlandaise', tr:[['néerlandais','Vrijgestelde intracommunautaire levering, art. 138 Richtlijn 2006/112/EG']]},
   UK: {code:'UK', label:'Royaume-Uni', en:'United Kingdom', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']],
-       arrival:['TVA britannique de 20 % à l’import, plus d’éventuels droits de douane selon le code SH (chaises d’Indonésie : pas d’exonération UE-Royaume-Uni).','UK import VAT of 20%, plus any customs duties depending on the HS code.']},
+       arrival:['TVA britannique de 20 % à l’import, plus d’éventuels droits de douane selon le code SH.','UK import VAT of 20%, plus any customs duties depending on the HS code.']},
   CH: {code:'CH', label:'Suisse', en:'Switzerland', zone:'export', tr:[['allemand','Steuerfreie Ausfuhrlieferung, Art. 262 I CGI (Frankreich)']],
        arrival:['TVA suisse de 8,1 % à l’import. Pas de droits de douane sur les produits industriels.','Swiss import VAT of 8.1%. No customs duties on industrial goods.']},
   US: {code:'US', label:'États-Unis', en:'United States', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']]},
@@ -4619,9 +4619,10 @@ function docFormalities(v, opts){
   out.push({t:'Export : TVA 0 %, pour les particuliers comme pour les pros.'});
   out.push({t:'Mention « '+VAT_LEGAL_MENTIONS[VAT_REGIME_EXPORT]+' »'+(c.tr||[]).map(([l,t])=>', puis en '+l+' : « '+t+' »').join('')+'.'});
   out.push(es.eori ? {t:'EORI '+es.eori+' sur le document.'} : {t:'Numéro EORI de Martingale à renseigner dans les réglages ci-dessous.', warn:true});
-  out.push(es.hsChair ? {t:'Code SH '+es.hsChair+' et origine Indonésie sur chaque chaise.'+(es.hsTable?'':' Code SH des tables à renseigner.')} : {t:'Code SH des chaises à renseigner.', warn:true});
+  out.push(es.hsChair ? {t:'Code SH '+es.hsChair+' sur chaque chaise.'+(opts.isInvoice ? ' Pays d’origine sur chaque ligne, pour la douane.' : ' Le pays d’origine n’apparaît pas sur le devis : il figure sur la facture, pour la douane.')+(es.hsTable?'':' Code SH des tables à renseigner.')} : {t:'Code SH des chaises à renseigner.', warn:true});
   out.push({t:'Incoterm '+(v.incoterm||'DAP')+(v.incoterm==='DDP' ? ' : Martingale paie la TVA et les droits à l’arrivée.' : ' : le client paie la TVA et les droits à l’arrivée.')});
   if(c.arrival) out.push({t:'À l’arrivée : '+c.arrival[0]});
+  if(c.code === 'UK') out.push({t:'Chaises d’Indonésie : pas d’exonération de droits UE-Royaume-Uni.'});
   out.push({t:'Garde le document douanier d’export : il prouve l’exonération.'});
   return out;
 }
@@ -6698,6 +6699,9 @@ body{font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;co
 .pu{display:flex;flex-direction:column;gap:1px;text-align:right;white-space:nowrap}
 .d1 .pname{font-size:15px}
 .d2 .pname{font-size:13.5px;margin-bottom:2px}.d2 .qty,.d2 .ltot{font-size:12.5px}
+.cont{display:flex;justify-content:space-between;align-items:baseline;gap:20px;color:#6B6B5E}
+.cont .serif{font-size:16px;color:#1F1F1A}
+.next{text-align:right;font-size:11px;font-weight:600;color:#6B6B5E}
 .tot{margin-top:16px;align-self:flex-end;width:330px;display:flex;flex-direction:column;gap:4px;break-inside:avoid}
 .tr{display:flex;justify-content:space-between;gap:12px;color:#6B6B5E}
 .tr span:last-child{white-space:nowrap}
@@ -6743,22 +6747,50 @@ body{font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;co
 .cmp .cond{margin-top:10px;padding:9px 14px;font-size:10px;line-height:1.5}.cmp .note{margin-top:8px}
 .cmp .grow{min-height:8px}.cmp .sign{min-height:96px}.cmp .foot{margin-top:10px;padding-top:7px}`;
 
-// Ajustement automatique : si la page 1 déborde, on resserre puis on réduit les photos (2:3), en dernier recours sans photo
+// Nombre de produits par page : une seule page jusqu'à 4 produits, deux jusqu'à 9, puis 5 ou 6 par page et 3 au plus avec les totaux.
+function docProductPages(n){
+  if(n <= 4) return [n];
+  if(n <= 9) return n === 5 ? [4, 1] : n === 9 ? [6, 3] : [n - 2, 2];   // deux pages produits suffisent jusqu'à 9
+  const last = n === 10 ? 2 : 3;
+  let left = n - last;
+  const out = [];
+  while(left > 0){ const cap = out.length ? 6 : 5; const k = Math.min(cap, left); out.push(k); left -= k; }
+  return [...out, last];
+}
+// Ajustement automatique : les photos (2:3) prennent la plus grande taille qui tient. Sur une page, on resserre
+// puis on réduit, en dernier recours sans photo. Sur plusieurs pages, les lignes se répartissent aussi d'une page à l'autre.
 const DOC_FIT_SCRIPT = `<script>(function(){
+function each(l,f){for(var i=0;i<l.length;i++)f(l[i],i);}
 function fit(){
-  var p=document.querySelector('[data-doc-page="1"]'); if(!p) return;
+  var pages=[].slice.call(document.querySelectorAll('[data-products]')); if(!pages.length) return;
   var probe=document.createElement('div'); probe.style.cssText='position:absolute;visibility:hidden;height:296.5mm;width:1px';
-  document.body.appendChild(probe); var max=probe.getBoundingClientRect().height; probe.remove();
-  var imgs=[].slice.call(p.querySelectorAll('.ph')), grids=[].slice.call(p.querySelectorAll('.grid')), h0=+p.dataset.phh;
-  var hs=[h0].concat([150,130,112,96,80,66,54].filter(function(h){return h<h0;}));
-  var steps=[[0,h0]]; hs.forEach(function(h){steps.push([1,h]);}); steps.push([1,0]);
-  for(var i=0;i<steps.length;i++){
-    var h=steps[i][1], w=Math.round(h*2/3);
-    p.classList.toggle('cmp',!!steps[i][0]);
-    imgs.forEach(function(im){im.style.display=h?'':'none';im.style.width=w+'px';im.style.height=h+'px';});
-    grids.forEach(function(g){g.style.gridTemplateColumns=(h?w+'px ':'')+'minmax(0,1fr) 40px 96px 104px';if(g.classList.contains('thead'))g.firstElementChild.style.display=h?'':'none';else g.style.padding=h?'':'3px 0';});
-    if(p.getBoundingClientRect().height<=max+1) break;
+  document.body.appendChild(probe); var max=probe.getBoundingClientRect().height; probe.remove(); if(!max) return;
+  var boxes=pages.map(function(p){return p.querySelector('[data-rows]');});
+  var rows=[].slice.call(document.querySelectorAll('[data-row]')), many=pages.length>1;
+  var imgs=[].slice.call(document.querySelectorAll('.ph')), grids=[].slice.call(document.querySelectorAll('.grid')), h0=+pages[0].dataset.phh;
+  var home=rows.map(function(r){return boxes.indexOf(r.parentNode);});
+  function ok(p){return p.getBoundingClientRect().height<=max+1;}
+  function size(c,h){
+    var w=Math.round(h*2/3);
+    each(pages,function(p){p.classList.toggle('cmp',!!c);});
+    each(imgs,function(im){im.style.display=h?'':'none';im.style.width=w+'px';im.style.height=h+'px';});
+    each(grids,function(g){g.style.gridTemplateColumns=(h?w+'px ':'')+'minmax(0,1fr) 40px 96px 104px';if(g.classList.contains('thead'))g.firstElementChild.style.display=h?'':'none';else g.style.padding=h?'':'3px 0';});
   }
+  // Remplit chaque page dans l'ordre ; la dernière garde au moins un produit avec les totaux
+  function spread(){
+    var i=0;
+    each(rows,function(r){r.remove();});
+    each(boxes,function(b,k){
+      var lastPage=k===boxes.length-1, keep=boxes.length-1-k;
+      while(i<rows.length-(lastPage?0:keep)){ b.appendChild(rows[i]); if(!ok(pages[k])&&!lastPage){ rows[i].remove(); break; } i++; }
+    });
+    return i===rows.length && pages.every(ok);
+  }
+  var steps=[];
+  if(many){ each([168,156,144,132,126,120,112,104,96,88,80,66],function(h){steps.push([0,h]);}); each([96,80,66,54,0],function(h){steps.push([1,h]);}); }
+  else { steps.push([0,h0]); each([h0].concat([150,130,112,96,80,66,54].filter(function(h){return h<h0;})),function(h){steps.push([1,h]);}); steps.push([1,0]); }
+  for(var s=0;s<steps.length;s++){ size(steps[s][0],steps[s][1]); if(many?spread():ok(pages[0])) return; }
+  if(many) each(rows,function(r,k){boxes[home[k]].appendChild(r);});
 }
 fit(); if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fit); window.addEventListener('load',fit);
 })();<\/script>`;
@@ -6837,9 +6869,13 @@ function buildDocHtml(ctx){
   const money = v => formatMoneyIn(v, locale.currency, locale.intl);
   const esc = escapeHTML;
   const n = lines.length;
-  const dens = n <= 2 ? 0 : n <= 4 ? 1 : 2;
+  // À partir de 5 produits, les lignes se répartissent sur plusieurs pages : les photos restent grandes
+  const split = docProductPages(n);
+  const paged = split.length > 1;
+  const cgvPage = split.length + 1;
+  const dens = n <= 2 ? 0 : (n <= 4 || paged) ? 1 : 2;
   // Photos 2:3 aussi grandes que possible ; le script d'ajustement les réduit si la page déborde
-  const ph = dens === 0 ? (isQuote ? [120,180] : [100,150]) : [72,108];
+  const ph = dens === 0 ? (isQuote ? [120,180] : [100,150]) : paged ? [84,126] : [72,108];
   const cols = `${ph[0]}px minmax(0,1fr) 40px 96px 104px`;
 
   // En-tête et pied de page
@@ -6848,7 +6884,7 @@ function buildDocHtml(ctx){
   const siren = INVOICE_SELLER.siren.replace(/(\d{3})(\d{3})(\d{3})/,'$1 $2 $3');
   const siret = INVOICE_SELLER.siret.replace(/(\d{3})(\d{3})(\d{3})(\d{5})/,'$1 $2 $3 $4');
   const capTxt = en ? '€'+Number(capital).toLocaleString('en-GB') : formatDocMoney(capital).replace(',00','');
-  const footer = page => `<div class="foot"><span></span><div>${esc(INVOICE_SELLER.name)} · ${INVOICE_SELLER.legalForm} ${L('au capital de','with a share capital of')} ${capTxt} · ${esc(INVOICE_SELLER.address)}${L('',', France')} · martingaleparis.fr<br>RCS ${rcs} ${siren} · SIRET ${siret} · ${L('TVA intracommunautaire','EU VAT')} ${INVOICE_SELLER.vat}</div><span>${page} / 2</span></div>`;
+  const footer = page => `<div class="foot"><span></span><div>${esc(INVOICE_SELLER.name)} · ${INVOICE_SELLER.legalForm} ${L('au capital de','with a share capital of')} ${capTxt} · ${esc(INVOICE_SELLER.address)}${L('',', France')} · martingaleparis.fr<br>RCS ${rcs} ${siren} · SIRET ${siret} · ${L('TVA intracommunautaire','EU VAT')} ${INVOICE_SELLER.vat}</div><span>${page} / ${cgvPage}</span></div>`;
 
   // Titre et repères
   const docTitle = isQuote ? L('Devis', isUS?'Quote':'Quotation') : isDeposit ? L('Facture d’acompte','Deposit invoice') : L('Facture','Invoice');
@@ -6912,11 +6948,12 @@ function buildDocHtml(ctx){
       ? `<div class="pu"><span class="strike">${money(l.unitBrut)}</span><span class="net">${money(l.prixNet)}</span></div>`
       : `<span class="r" style="white-space:nowrap">${money(l.unitBrut)}</span>`;
     const photo = p.img ? `<img class="ph" src="${p.img}" alt="${esc(p.name)}" style="width:${ph[0]}px;height:${ph[1]}px">` : `<div class="ph" style="width:${ph[0]}px;height:${ph[1]}px"></div>`;
-    // Export : code douanier (SH) et pays d'origine sur chaque ligne
+    // Export : code douanier (SH) sur chaque ligne ; pays d'origine sur les factures seulement (il sert à la douane)
     const hs = isExport ? (isChair ? xs.hsChair : (cat === 'table' || cat === 'plateau' || cat === 'pietement' ? xs.hsTable : '')) : '';
-    const customs = isExport ? `<span class="muted">${[hs ? L('Code SH ','HS code ')+esc(hs) : '', L('Origine : ','Origin: ')+L(...(DOC_ORIGIN_BY_CAT[cat] || DOC_ORIGIN))].filter(Boolean).join(' · ')}</span>` : '';
-    return `<div class="grid row" style="grid-template-columns:${cols}">${photo}<div class="desc"><span class="pname serif">${esc(name)}</span>${descHtml}${customs}</div><span class="c qty">${l.qty}</span>${price}<span class="r ltot">${money(l.total)}</span></div>`;
-  }).join('');
+    const customsTxt = isExport ? [hs ? L('Code SH ','HS code ')+esc(hs) : '', isQuote ? '' : L('Origine : ','Origin: ')+L(...(DOC_ORIGIN_BY_CAT[cat] || DOC_ORIGIN))].filter(Boolean).join(' · ') : '';
+    const customs = customsTxt ? `<span class="muted">${customsTxt}</span>` : '';
+    return `<div class="grid row" data-row style="grid-template-columns:${cols}">${photo}<div class="desc"><span class="pname serif">${esc(name)}</span>${descHtml}${customs}</div><span class="c qty">${l.qty}</span>${price}<span class="r ltot">${money(l.total)}</span></div>`;
+  });
 
   // Totaux (une seule colonne)
   const tr = (label, value, cls='') => `<div class="tr ${cls}"><span>${label}</span><span>${value}</span></div>`;
@@ -7006,7 +7043,7 @@ function buildDocHtml(ctx){
     } else if(vat.vatRegime === VAT_REGIME_EXPORT){
       parts.push(vat.incoterm === 'DDP' ? 'Livraison droits acquittés (DDP) : droits et taxes d’import compris.' : 'Prix hors droits de douane et taxes d’importation, à la charge de l’acheteur.'+(ctry?.arrival ? ' À l’arrivée : '+ctry.arrival[0] : ''));
     }
-    condHtml = `<div class="cond">${parts.join(' ')}${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}<br>${late} ${L('La signature vaut acceptation des CGV en page 2.','Signing implies acceptance of the Terms on page 2.')}</div>`;
+    condHtml = `<div class="cond">${parts.join(' ')}${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}<br>${late} ${L('La signature vaut acceptation des CGV en page '+cgvPage+'.','Signing implies acceptance of the Terms on page '+cgvPage+'.')}</div>`;
   } else {
     const mode = inv.dueMode;
     const due8 = fmtDateFR(inv.dueDate);
@@ -7021,8 +7058,8 @@ function buildDocHtml(ctx){
         ? (mode==='date' ? 'Solde payable par virement le '+fmtDateFR(inv.dueDate)+'.' : mode==='reception' ? 'Solde payable à réception par virement.' : 'Solde payable par virement avant expédition.')
         : (mode==='date' ? 'Facture payable par virement le '+fmtDateFR(inv.dueDate)+'.' : mode==='expedition' ? 'Facture payable par virement avant expédition.' : 'Facture payable à réception par virement.');
     condHtml = en
-      ? `<div class="note">${first} No discount for early payment. Bank charges borne by the customer.${fxLine} ${late} Terms on page 2.${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}</div>`
-      : `<div class="note">${first} Escompte pour paiement anticipé : néant. ${late.replace('exigible dès le lendemain de l’échéance','exigible sans rappel')} CGV en page 2.${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}</div>`;
+      ? `<div class="note">${first} No discount for early payment. Bank charges borne by the customer.${fxLine} ${late} Terms on page ${cgvPage}.${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}</div>`
+      : `<div class="note">${first} Escompte pour paiement anticipé : néant. ${late.replace('exigible dès le lendemain de l’échéance','exigible sans rappel')} CGV en page ${cgvPage}.${vatNote?'<br><span class="vat">'+vatNote+'</span>':''}</div>`;
   }
 
   // Bloc règlement
@@ -7042,6 +7079,38 @@ function buildDocHtml(ctx){
   const annexe = isQuote ? L('Annexe au devis N° ', 'Appendix to '+(isUS?'quote':'quotation')+' No. ') : (isDeposit ? L('Annexe à la facture d’acompte N° ','Appendix to deposit invoice No. ') : L('Annexe à la facture N° ','Appendix to invoice No. '));
   const pageTitle = isQuote ? docTitle+' '+docNum : docTitle+' '+docNum;
 
+  // Pages produits : la première porte le destinataire, la dernière les totaux et le règlement
+  const thead = `<div class="grid thead" style="grid-template-columns:${cols}"><span></span><span>${L('Désignation','Description')}</span><span class="c">${L('Qté','Qty')}</span><span class="r">${L('Prix U. HT','Unit price')}</span><span class="r">${L('Total HT','Total')}</span></div>`;
+  let rowAt = 0;
+  const productPages = split.map((count, i) => {
+    const pageRows = rows.slice(rowAt, rowAt += count).join('');
+    const isLast = i === split.length - 1;
+    const top = i === 0
+      ? `<div class="meta">
+    <div class="meta-l"><div class="title serif">${docTitle} <span>${L('N°','No.')} ${esc(docNum)}</span></div><div class="facts">${facts.join('')}</div></div>
+    <div class="to">${toLines.join('')}</div>
+  </div>`
+      : `<div class="cont"><span class="serif">${docTitle} ${L('N°','No.')} ${esc(docNum)}</span><span>${esc(who.company || who.name)} · ${L('suite','continued')}</span></div>`;
+    const end = isLast
+      ? `<div class="tot">${totals.join('')}</div>
+  <div class="band"><span>${bandLabel}</span><span>${money(bandValue)}</span></div>
+  ${depositBlock}
+  ${condHtml}
+  <div class="grow"></div>
+  ${settle}`
+      : `<div class="grow"></div>
+  <div class="next">${L('Suite et total en page ','Continued, total on page ')}${split.length}</div>`;
+    return `<div class="page d${dens}" data-doc-page="${i+1}" data-products data-phh="${ph[1]}">
+  ${header}
+  ${top}
+  ${thead}
+  <div data-rows>${pageRows}</div>
+  ${end}
+  ${footer(i+1)}
+</div>
+`;
+  }).join('');
+
   return `<!DOCTYPE html>
 <html lang="${en ? locale.intl : 'fr'}">
 <head>
@@ -7053,29 +7122,13 @@ ${DOC_TEMPLATE_CSS}
 </style>
 </head>
 <body>
-<div class="page d${dens}" data-doc-page="1" data-phh="${ph[1]}">
-  ${header}
-  <div class="meta">
-    <div class="meta-l"><div class="title serif">${docTitle} <span>${L('N°','No.')} ${esc(docNum)}</span></div><div class="facts">${facts.join('')}</div></div>
-    <div class="to">${toLines.join('')}</div>
-  </div>
-  <div class="grid thead" style="grid-template-columns:${cols}"><span></span><span>${L('Désignation','Description')}</span><span class="c">${L('Qté','Qty')}</span><span class="r">${L('Prix U. HT','Unit price')}</span><span class="r">${L('Total HT','Total')}</span></div>
-  ${rows}
-  <div class="tot">${totals.join('')}</div>
-  <div class="band"><span>${bandLabel}</span><span>${money(bandValue)}</span></div>
-  ${depositBlock}
-  ${condHtml}
-  <div class="grow"></div>
-  ${settle}
-  ${footer(1)}
-</div>
-<div class="page cgv" data-doc-page="2">
+${productPages}<div class="page cgv" data-doc-page="${cgvPage}">
   ${header}
   <div class="cgv-t serif">${L('Conditions générales de vente','General Terms and Conditions of Sale')}</div>
   <div class="cgv-s">${annexe}${esc(docNum)} · ${esc(INVOICE_SELLER.name)}, ${INVOICE_SELLER.legalForm}</div>
   <div class="cgv-g"><div class="cgv-c">${sections.slice(0,half).map(cgvItem).join('')}</div><div class="cgv-c">${sections.slice(half).map(cgvItem).join('')}</div></div>
   <div class="grow"></div>
-  ${footer(2)}
+  ${footer(cgvPage)}
 </div>
 ${DOC_FIT_SCRIPT}
 </body>
