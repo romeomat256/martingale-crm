@@ -386,15 +386,20 @@ body.nd-open{overflow:hidden}
 .nd-seg-btn button{flex:1 1 auto;border:0;background:#fff;padding:9px 10px;font-size:13px;color:var(--gris-f);cursor:pointer}
 .nd-seg-btn button+button{border-left:1px solid var(--border)}
 .nd-seg-btn button.on{background:var(--vert-pale);color:var(--noir);font-weight:700}
-.nd-lines-head,.nd-line{display:grid;grid-template-columns:40px minmax(0,1fr) 72px 92px 96px 28px;gap:10px;align-items:center}
+.nd-lines-head,.nd-line{display:grid;grid-template-columns:40px minmax(0,1fr) 64px 100px 84px 92px 28px;gap:8px;align-items:center}
 .nd-lines-head{font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--gris-l)}
-.nd-lines-head span:nth-child(5){text-align:right}
+.nd-lines-head span:nth-child(6){text-align:right}
 #dg-lignes{display:flex;flex-direction:column;gap:8px}
 .nd-thumb{width:40px;height:60px;border-radius:4px;background:#ECE9E0;overflow:hidden}
 .nd-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .nd-line select{padding:9px 10px;font-size:14px}
 .nd-line .nd-num{text-align:center;padding:9px 6px}
 .nd-line .nd-inline .nd-num{width:62px}
+.nd-price{position:relative;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--gris-l)}
+.nd-line .nd-price .nd-num{flex:1;min-width:0;width:100%;text-align:right}
+.nd-price.is-custom .nd-num{border-color:var(--vert);font-weight:700}
+.nd-line-ref{grid-column:4/8;margin-top:-4px;font-size:12px;color:var(--gris-l)}
+.nd-line-ref button{border:0;background:none;padding:4px 0;margin-left:6px;font:inherit;font-weight:700;color:var(--vert);cursor:pointer;text-decoration:underline}
 .nd-line-total{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;font-size:14px}
 .nd-line-total.is-disc{color:var(--vert)}
 .nd-del{border:0;background:none;cursor:pointer;color:var(--gris-l);font-size:20px;line-height:1;padding:0;width:28px;height:28px;border-radius:6px}
@@ -838,8 +843,10 @@ button.ag-client:hover{text-decoration:underline}
   .nd-grid2,.nd-grid3{grid-template-columns:minmax(0,1fr)}
   .nd-lines-head{display:none}
   .nd-line{grid-template-columns:40px minmax(0,1fr) 64px 28px;row-gap:6px}
-  .nd-line .nd-inline{grid-column:2/3}
-  .nd-line-total{grid-column:3/5}
+  .nd-line .nd-price{grid-column:2/3;max-width:130px}
+  .nd-line .nd-inline{grid-column:3/5}
+  .nd-line-total{grid-column:2/4;text-align:left}
+  .nd-line-ref{grid-column:2/5}
   #conn-status{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){#nav{transition:none}}
@@ -5176,7 +5183,7 @@ function openDocGenerator(prospectId){
         <!-- PRODUITS -->
         <fieldset class="nd-card" id="dg-products-card">
           <legend>Produits</legend>
-          <div class="nd-lines-head"><span></span><span>Produit</span><span>Qté</span><span>Remise</span><span>Total HT</span><span></span></div>
+          <div class="nd-lines-head"><span></span><span>Produit</span><span>Qté</span><span>Prix HT</span><span>Remise</span><span>Total HT</span><span></span></div>
           <div id="dg-lignes"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button type="button" class="nd-add" onclick="ajouterLigneProduit()">+ Ajouter un produit</button>
@@ -5543,7 +5550,16 @@ function updateLigne(id, field, val){
   if(!l) return;
   if(field === 'qty')    l.qty    = parseInt(val) || 1;
   if(field === 'remise') l.remise = parseFloat(val) || 0;
-  if(field === 'prodId') l.prodId = val;
+  if(field === 'prodId'){ if(l.prodId !== val) l.price = null; l.prodId = val; }
+  // Prix HT de ce devis seulement : le catalogue ne change pas. Vide = prix catalogue.
+  if(field === 'price'){
+    const cat = +PRODUCTS.find(p => p.id === l.prodId)?.price || 0;
+    const v = parseMoneyAmount(String(val ?? '').replace('€',''));
+    if(v === null) l.price = null;
+    else if(Number.isNaN(v)) toast('Prix invalide','error');
+    else if(v === 0) toast('Pour offrir un produit, mets une remise de 100 %','error');
+    else l.price = Math.abs(round2(v) - cat) < 0.005 ? null : round2(v);
+  }
   renderLignesProduits();
   updateDocCalc();
 }
@@ -5608,6 +5624,20 @@ function renderLignesProduits(){
     qtyI.setAttribute('aria-label','Quantité'); qtyI.className='nd-num';
     qtyI.addEventListener('change', function(){ updateLigne(lid, 'qty', this.value); });
 
+    // Prix unitaire HT, modifiable pour ce devis
+    const catPrice = +prod?.price || 0;
+    const isCustomPrice = !!prod && l.price != null && Math.abs(l.price - catPrice) >= 0.005;
+    const priW = document.createElement('div');
+    priW.className = 'nd-price'; if(isCustomPrice) priW.classList.add('is-custom');
+    const priI = document.createElement('input');
+    priI.type = 'text'; priI.inputMode = 'decimal'; priI.className = 'nd-num';
+    priI.value = prod ? String(round2(unitPrice)).replace('.',',') : ''; priI.disabled = !prod;
+    priI.setAttribute('aria-label','Prix unitaire HT en euros');
+    priI.addEventListener('focus', function(){ this.select(); });
+    priI.addEventListener('change', function(){ updateLigne(lid, 'price', this.value); });
+    const eur = document.createElement('span'); eur.textContent = '€';
+    priW.appendChild(priI); priW.appendChild(eur);
+
     // Remise
     const remW = document.createElement('div');
     remW.className = 'nd-inline';
@@ -5632,9 +5662,17 @@ function renderLignesProduits(){
 
     row.appendChild(sel);
     row.appendChild(qtyI);
+    row.appendChild(priW);
     row.appendChild(remW);
     row.appendChild(totD);
     row.appendChild(del);
+    if(isCustomPrice){
+      const note = document.createElement('div'); note.className = 'nd-line-ref';
+      note.appendChild(document.createTextNode('Catalogue : '+formatDocMoney(catPrice)));
+      const back = document.createElement('button'); back.type = 'button'; back.textContent = 'Remettre';
+      back.addEventListener('click', function(){ updateLigne(lid, 'price', ''); });
+      note.appendChild(back); row.appendChild(note);
+    }
     container.appendChild(row);
   });
 }
