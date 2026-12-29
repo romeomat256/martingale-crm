@@ -1855,7 +1855,9 @@ const DOC_COUNTRIES = {
        arrival:['TVA britannique de 20 % à l’import, plus d’éventuels droits de douane selon le code SH (chaises d’Indonésie : pas d’exonération UE-Royaume-Uni).','UK import VAT of 20%, plus any customs duties depending on the HS code.']},
   CH: {code:'CH', label:'Suisse', en:'Switzerland', zone:'export', tr:[['allemand','Steuerfreie Ausfuhrlieferung, Art. 262 I CGI (Frankreich)']],
        arrival:['TVA suisse de 8,1 % à l’import. Pas de droits de douane sur les produits industriels.','Swiss import VAT of 8.1%. No customs duties on industrial goods.']},
-  US: {code:'US', label:'États-Unis', en:'United States', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']]}
+  US: {code:'US', label:'États-Unis', en:'United States', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']]},
+  AE: {code:'AE', label:'Émirats arabes unis (Abu Dhabi)', en:'United Arab Emirates', zone:'export', tr:[['anglais','VAT exempt export, article 262 I of the French Tax Code (CGI)']],
+       arrival:['Droits de douane de 5 % et TVA des Émirats de 5 % à l’import, en principe.','UAE customs duty of 5% and UAE import VAT of 5%, in principle.']}
 };
 const DOC_ORIGIN = ['Indonésie','Indonesia'];
 // Origine par famille : plateaux fabriqués en Turquie, pieds en Chine
@@ -2107,6 +2109,11 @@ function selectDocLocale(code){
   updateDocCalc();
 }
 
+// Droits et taxes US : devis en dollars livré aux États-Unis (en dollars vers un autre pays, ex. Abu Dhabi : aucun)
+function usDutiesApply(locale){
+  const country = document.getElementById('dg-country')?.value || '';
+  return locale?.code === 'US' && (!country || country === 'US');
+}
 // Paramètres droits & taxes US saisis dans le menu (null hors devis US)
 function getUsDutySettings(locale){
   if(!locale || locale.code !== 'US') return null;
@@ -2116,6 +2123,7 @@ function getUsDutySettings(locale){
     if(q.usDutyRate == null) return null;
     return {dutyRate: +q.usDutyRate || 0, clearanceEUR: (+q.usClearance || 0) / (+q.fxRate), salesTaxRate: +q.usSalesTaxRate || 0, included: q.usDutiesIncluded !== false};
   }
+  if(!usDutiesApply(locale)) return null;
   const num = id => { const v = parseMoneyAmount(document.getElementById(id)?.value); return Number.isFinite(v) ? v : 0; };
   return {
     dutyRate: num('dg-us-duty')/100,
@@ -4551,6 +4559,7 @@ function syncDocCountryControls(prefix){
   const show = (id, on) => { const e = g(id); if(e) e.style.display = on ? '' : 'none'; };
   show('vat-number-box', c?.zone === 'eu' && g('client-kind')?.value !== 'part');
   show('incoterm-box', c?.zone === 'export');
+  if(prefix === 'dg') show('us-box', usDutiesApply(DOC_LOCALES[g('locale')?.value]));
   const box = g('formalites');
   if(box){
     const items = docFormalities(v, {siren: (document.getElementById(prefix==='dg'?'dg-client-siren':'bill-siren')?.value||'').trim(), isInvoice: (document.getElementById('dg-type')?.value||'DEV') !== 'DEV'});
@@ -4560,6 +4569,8 @@ function syncDocCountryControls(prefix){
   return v;
 }
 function onDocCountryChange(prefix){
+  // Pays choisi à la main : changer de langue ou de devise ne le remplace plus
+  if(prefix === 'dg') ['dg-country','dg-international'].forEach(id=>{ const e = document.getElementById(id); if(e) e.dataset.autoExport = ''; });
   syncDocCountryControls(prefix);
   if(prefix === 'dg'){ try{ updateDocCalc(); }catch(e){} }
 }
@@ -4597,7 +4608,7 @@ function docFormalities(v, opts){
     }
     return out;
   }
-  // Export : Royaume-Uni, Suisse, États-Unis
+  // Export : Royaume-Uni, Suisse, États-Unis, Émirats
   out.push({t:'Export : TVA 0 %, pour les particuliers comme pour les pros.'});
   out.push({t:'Mention « '+VAT_LEGAL_MENTIONS[VAT_REGIME_EXPORT]+' »'+(c.tr||[]).map(([l,t])=>', puis en '+l+' : « '+t+' »').join('')+'.'});
   out.push(es.eori ? {t:'EORI '+es.eori+' sur le document.'} : {t:'Numéro EORI de Martingale à renseigner dans les réglages ci-dessous.', warn:true});
@@ -6952,7 +6963,7 @@ function buildDocHtml(ctx){
       } else if(US){
         parts.push(`Not included, payable by the buyer at import: US import duties${US.dutyRate>0?', estimated at '+money(A.duties)+' ('+pctTxt(US.dutyRate)+' of the value of the goods)':''}${A.clearance>0?', customs clearance estimated at '+money(A.clearance):''}.${US.salesTaxRate>0?'':' State sales tax, if any, is not included.'}`);
       } else {
-        parts.push('Prices exclude import duties, customs fees and import VAT, payable by the buyer.');
+        parts.push(vat.incoterm === 'DDP' ? 'Delivered duty paid (DDP): import duties and taxes are included.' : 'Prices exclude import duties, customs fees and import VAT, payable by the buyer.'+(ctry?.code === 'AE' ? ' On arrival: '+ctry.arrival[1] : ''));
       }
     } else if(vat.vatRegime === VAT_REGIME_EXPORT){
       parts.push(vat.incoterm === 'DDP' ? 'Livraison droits acquittés (DDP) : droits et taxes d’import compris.' : 'Prix hors droits de douane et taxes d’importation, à la charge de l’acheteur.'+(ctry?.arrival ? ' À l’arrivée : '+ctry.arrival[0] : ''));
